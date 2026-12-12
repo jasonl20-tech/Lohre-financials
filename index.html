@@ -12,9 +12,10 @@
   <meta property="og:description" content="QuickBooks Online accounting for businesses in the US, the UAE and the UK.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/styles.css?v=36">
+  <link rel="stylesheet" href="/assets/styles.css?v=38">
   <script src="/assets/main.js?v=6" defer></script>
   <script src="/assets/carousel.js?v=1" defer></script>
+  <script src="/assets/counter.js?v=1" defer></script>
 </head>
 <body>
   <a class="skip-link" href="#main">Skip to content</a>
@@ -294,16 +295,11 @@
       </div>
     </section>
 
-    <!-- Facts -->
-    <section class="section section-dark" id="facts">
-      <div class="container">
-        <div class="head center">
-          <h2>Our work in figures.</h2>
-        </div>
-        <ul class="grid-boxes grid-2 facts-grid">
-          <li class="fact"><b class="ph">120+</b><span>Monthly closes delivered</span></li>
-          <li class="fact"><b class="ph">98%</b><span>Client retention</span></li>
-        </ul>
+    <!-- One figure -->
+    <section class="section section-dark" id="facts" aria-labelledby="facts-title">
+      <div class="container big-figure">
+        <p class="big-figure-number"><span class="sr-only">38+</span><span aria-hidden="true"><span class="count" data-count-to="38">38</span>+</span></p>
+        <h2 class="big-figure-label" id="facts-title">Clients trust us with their accounting.</h2>
       </div>
     </section>
 
