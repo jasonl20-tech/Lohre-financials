@@ -14,7 +14,7 @@
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/styles.css?v=42">
+  <link rel="stylesheet" href="/assets/styles.css?v=44">
   <script src="/assets/main.js?v=6" defer></script>
   <script src="/assets/carousel.js?v=1" defer></script>
   <script src="/assets/counter.js?v=1" defer></script>
@@ -36,8 +36,8 @@
       <nav class="nav" id="site-nav" aria-label="Main">
         <ul class="nav-links">
           <li><a href="/#services">Services</a></li>
-          <li><a href="/#firm">The firm</a></li>
           <li><a href="/#how-we-work">Why us</a></li>
+          <li><a href="/#portal">Client portal</a></li>
           <li><a href="/pricing/">Pricing</a></li>
         </ul>
         <div class="nav-actions">
@@ -121,21 +121,16 @@
       </div>
     </section>
 
-    <!-- The firm: the brand symbol and what stands behind the name -->
-    <section class="section" id="firm">
-      <div class="container firm">
-        <div class="firm-plate">
-          <img class="firm-mark" src="/assets/brand-plate.svg" width="452" height="615" alt="" loading="lazy">
+    <!-- Meetings: a photo of a client call and a short text -->
+    <section class="section" id="meetings">
+      <div class="container meet">
+        <div class="meet-photo">
+          <img src="/assets/meeting-call.jpg" width="2000" height="1125" alt="Accountant on a video call with a client, going through figures on a laptop" loading="lazy">
         </div>
-        <div class="firm-text">
-          <h2>One name. <span class="faded">A whole firm behind it.</span></h2>
-          <p class="lead">Lohre &amp; Co. Financial Group is built as a firm, not as a one-person practice. The &amp; in our name stands for the people behind it: a permanent team that keeps your books, and one named account manager who stays your contact.</p>
-          <dl class="firm-facts">
-            <div><dt>We work in</dt><dd>QuickBooks Online</dd></div>
-            <div><dt>Languages</dt><dd>English and German</dd></div>
-            <div><dt>Your contact</dt><dd>One named account manager</dd></div>
-            <div><dt>Replies</dt><dd>Within one business day</dd></div>
-          </dl>
+        <div class="meet-text">
+          <h2>Talk to your accountant <span class="faded">face to face.</span></h2>
+          <p class="lead">We meet you on Zoom to set up your books, to answer questions during the year and to walk you through your year-end numbers. You see the figures on screen while we explain them.</p>
+          <a class="btn btn-primary" href="#contact-form">Schedule a call</a>
         </div>
       </div>
     </section>
@@ -315,25 +310,28 @@
       </div>
     </section>
 
-    <!-- Principles: three statements, set large -->
-    <section class="section section-paper" id="principles">
+    <!-- Client portal: a screenshot of the portal on ink -->
+    <section class="section section-paper" id="portal">
       <div class="container">
         <div class="head-split">
-          <h2>Three principles. <span class="faded">Every client.</span></h2>
-          <p class="lead">They apply to every set of books we keep, whatever the size of the business.</p>
+          <h2>Your client portal. <span class="faded">Everything in one place.</span></h2>
+          <p class="lead">Upload documents, download your reports and write to your account manager, all with one login.</p>
         </div>
-        <ul class="principles" role="list">
-          <li class="principle">
-            <h3>Accuracy before speed.</h3>
-            <p>Every bank and card account is reconciled and every figure is checked before it reaches you. Numbers leave our desk only when we can stand behind them.</p>
+        <div class="portal-stage">
+          <img class="portal-shot" src="/assets/client-portal.webp" width="2400" height="1500" alt="The Lohre &amp; Co. client portal with the status of the books, a revenue chart, reports, messages and document upload" loading="lazy">
+        </div>
+        <ul class="portal-points" role="list">
+          <li>
+            <h3>Documents</h3>
+            <p>Upload receipts, bank statements and contracts from your computer or your phone.</p>
           </li>
-          <li class="principle">
-            <h3>Confidential by default.</h3>
-            <p>Your numbers stay between you and us. Only the people who work on your books have access, and you can remove our access to QuickBooks at any time.</p>
+          <li>
+            <h3>Reports</h3>
+            <p>Your profit and loss, balance sheet and annual evaluation, ready to download.</p>
           </li>
-          <li class="principle">
-            <h3>Answers in writing.</h3>
-            <p>Questions are answered by email, so every answer and every decision is on record, for you and for us.</p>
+          <li>
+            <h3>Messages</h3>
+            <p>Write to your account manager directly in the portal.</p>
           </li>
         </ul>
       </div>
@@ -401,7 +399,7 @@
         <div class="footer-col">
           <h2>Company</h2>
           <ul>
-            <li><a href="/#firm">The firm</a></li>
+            <li><a href="/#portal">Client portal</a></li>
             <li><a href="/pricing/">Pricing</a></li>
           </ul>
         </div>
