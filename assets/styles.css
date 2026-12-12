@@ -445,7 +445,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .pricing-intro { padding-bottom: 2.5rem; }
 .pricing-intro .head { max-width: 60rem; margin-bottom: 0; }
 .pricing-intro h1 { margin: 0 0 1rem; }
-.plans-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
+.plans-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap); align-items: stretch; }
 .plan {
   display: flex; flex-direction: column;
   padding: clamp(1.6rem, 2.2vw, 2.1rem) clamp(1.4rem, 2vw, 1.9rem) 3rem;
@@ -466,6 +466,11 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .plan--featured h3, .plan--featured .plan-price, .plan--featured .plan-included { color: #fff; }
 .plan--featured .plan-price .price-from, .plan--featured .plan-price .price-unit, .plan--featured .plan-desc { color: var(--muted-dark); }
 .plan--featured .plan-list li { border-color: var(--line-dark); color: rgba(255, 255, 255, 0.74); }
+/* Switching to us: two short paths under the offers */
+.plan-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.5rem clamp(2rem, 4vw, 4rem); margin-top: clamp(2.25rem, 3.5vw, 3rem); }
+.plan-switch > div { padding-top: 1.4rem; border-top: 1px solid var(--line); }
+.plan-switch h3 { margin: 0 0 0.5rem; font-size: clamp(1.15rem, 1.5vw, 1.3rem); letter-spacing: -0.015em; }
+.plan-switch p { margin: 0; max-width: 38rem; color: var(--muted); font-size: 0.97rem; }
 .plan-note { margin: 1.75rem 0 0; color: var(--muted); font-size: 0.92rem; }
 
 /* ---------- Legal pages ---------- */
@@ -520,7 +525,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 }
 
 @media (max-width: 880px) {
-  .pillars, .plans-grid { grid-template-columns: 1fr; }
+  .pillars, .plans-grid, .plan-switch { grid-template-columns: 1fr; }
   .plan-desc { min-height: 0; }
   .slide { min-height: 17rem; }
 }
