@@ -12,7 +12,7 @@
   <meta property="og:description" content="Pricing on request, starting from $100 per month.">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/styles.css?v=28">
+  <link rel="stylesheet" href="/assets/styles.css?v=30">
   <script src="/assets/main.js?v=6" defer></script>
 </head>
 <body>
@@ -62,19 +62,57 @@
   <main id="main">
     <section class="section pricing-intro">
       <div class="container">
-        <div class="head">
+        <div class="head center">
           <h1>Pricing on request.</h1>
-          <p class="lead">Every business keeps its books differently, so every quote is built around yours. We start from $100 per month.</p>
-        </div>
-        <div class="price-panel">
-          <p class="price"><span class="price-from">from</span> <strong>$100</strong> <span class="price-unit">per month</span></p>
-          <p>The starting point for monthly accounting in QuickBooks Online. Your final quote depends on the points below.</p>
-          <a class="btn btn-primary" href="/#contact-form">Request a quote</a>
+          <p class="lead">Every quote is built around your books. Bookkeeping starts from $100 per month.</p>
         </div>
       </div>
     </section>
 
-    <section class="section section-paper">
+    <section class="section section-paper pricing-plans" id="plans">
+      <div class="container">
+        <div class="plans-grid">
+          <article class="plan">
+            <h3>Bookkeeping</h3>
+            <p class="plan-price"><span class="price-from">from</span> <strong>$100</strong> <span class="price-unit">per month</span></p>
+            <p class="plan-desc">Monthly accounting in QuickBooks Online. This is where most clients start.</p>
+            <a class="btn btn-primary" href="/#contact-form">Get in touch</a>
+            <p class="plan-included">What is included</p>
+            <ul class="plan-list">
+              <li>Transactions recorded and categorised every month</li>
+              <li>Bank and card accounts reconciled</li>
+              <li>Number checks before each close</li>
+            </ul>
+          </article>
+          <article class="plan">
+            <h3>Annual evaluations</h3>
+            <p class="plan-price plan-price--quote"><strong>On request</strong></p>
+            <p class="plan-desc">Year-end numbers with a written summary of what changed and why.</p>
+            <a class="btn btn-primary" href="/#contact-form">Get in touch</a>
+            <p class="plan-included">What is included</p>
+            <ul class="plan-list">
+              <li>Year-end profit and loss and balance sheet</li>
+              <li>Short written summary with the main changes</li>
+              <li>Review of the figures with you</li>
+            </ul>
+          </article>
+          <article class="plan">
+            <h3>Setup and cleanup</h3>
+            <p class="plan-price plan-price--quote"><strong>On request</strong></p>
+            <p class="plan-desc">Setting QuickBooks up properly, or putting books that fell behind back in order.</p>
+            <a class="btn btn-primary" href="/#contact-form">Get in touch</a>
+            <p class="plan-included">What is included</p>
+            <ul class="plan-list">
+              <li>QuickBooks setup for your business</li>
+              <li>Migration from QuickBooks Desktop or spreadsheets</li>
+              <li>Catch-up work for books that fell behind</li>
+            </ul>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <section class="section">
       <div class="container split-reasons">
         <div class="split-intro">
           <h2>What shapes your quote.</h2>
@@ -101,6 +139,34 @@
       </div>
     </section>
 
+    <section class="section section-paper" id="pricing-faq">
+      <div class="container faq-grid">
+        <div class="faq-side">
+          <h2>Questions about pricing.</h2>
+          <p class="lead">Can't find your answer? Write to us and we will reply personally.</p>
+          <a class="btn btn-outline" href="/#contact">Ask a question</a>
+        </div>
+        <div class="faq-list">
+          <details>
+            <summary>What does bookkeeping cost?</summary>
+            <p>Bookkeeping starts from $100 per month. Your exact price depends on the number of accounts, your transaction volume and the scope, and you receive a written proposal after a short intro call.</p>
+          </details>
+          <details>
+            <summary>Can I start with bookkeeping only?</summary>
+            <p>Yes. Bookkeeping is the usual starting point. Annual evaluations and setup can be added later.</p>
+          </details>
+          <details>
+            <summary>Are annual evaluations and setup included in the monthly price?</summary>
+            <p>No. They are quoted separately, so you only pay for the work you need.</p>
+          </details>
+          <details>
+            <summary>How quickly do I get a quote?</summary>
+            <p>We reply within one business day. After a short intro call, the written proposal follows.</p>
+          </details>
+        </div>
+      </div>
+    </section>
+
     <section class="section">
       <div class="container">
         <div class="head center">
@@ -112,7 +178,7 @@
     </section>
   </main>
 
-    <footer class="site-footer">
+  <footer class="site-footer">
     <div class="container">
       <div class="footer-grid">
         <div>

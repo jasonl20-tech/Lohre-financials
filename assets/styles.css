@@ -533,14 +533,25 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .slide p { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.6; }
 
 /* ---------- Pricing page ---------- */
+.pricing-intro { padding-bottom: 2.5rem; }
 .pricing-intro .head h1 { margin: 0 0 1rem; }
-.price-panel {
-  margin-top: 2.5rem; max-width: 40rem; padding: 2.25rem 2.5rem 2.75rem; background: var(--paper);
+.plans-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1.25rem; align-items: stretch; }
+.plan {
+  display: flex; flex-direction: column; padding: 2.25rem 2rem 2.75rem; background: #fff;
   clip-path: polygon(0 0, 100% 0, 100% calc(100% - 2.5rem), calc(100% - 2.5rem) 100%, 0 100%);
 }
-.price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.7rem; margin: 0 0 1rem; color: var(--ink); }
-.price strong { font-size: clamp(3rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -0.03em; }
-.price-from, .price-unit { font-size: 1.1rem; color: var(--muted); }
-.price-panel > p:not(.price) { margin: 0; color: var(--muted); max-width: 32rem; }
-.price-panel .btn { margin-top: 1.75rem; }
-
+.plan h3 { margin: 0 0 1.1rem; font-size: clamp(1.4rem, 2vw, 1.7rem); }
+.plan-price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem 0.6rem; min-height: 3.6rem; margin: 0 0 1rem; color: var(--ink); }
+.plan-price strong { font-size: clamp(2.6rem, 3.6vw, 3.2rem); line-height: 1; letter-spacing: -0.03em; }
+.plan-price--quote strong { font-size: clamp(1.6rem, 2.2vw, 1.9rem); letter-spacing: -0.01em; }
+.plan-price .price-from, .plan-price .price-unit { font-size: 1rem; color: var(--muted); }
+.plan-desc { margin: 0 0 1.5rem; color: var(--muted); min-height: 3.2em; }
+.plan > .btn { align-self: flex-start; margin-bottom: 2rem; }
+.plan-included { margin: 0 0 0.5rem; font-weight: 600; color: var(--ink); font-size: 0.95rem; }
+.plan-list { list-style: none; margin: 0; padding: 0; }
+.plan-list li { padding: 0.8rem 0; border-top: 1px solid var(--line); color: var(--muted); font-size: 0.97rem; }
+.plan-list li:last-child { border-bottom: 1px solid var(--line); }
+@media (max-width: 900px) {
+  .plans-grid { grid-template-columns: 1fr; }
+  .plan-desc { min-height: 0; }
+}
