@@ -532,3 +532,15 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .slide h3 { margin: 0 0 0.9rem; font-size: clamp(1.35rem, 1.9vw, 1.6rem); }
 .slide p { margin: 0; color: var(--muted); font-size: 1rem; line-height: 1.6; }
 
+/* ---------- Pricing page ---------- */
+.pricing-intro .head h1 { margin: 0 0 1rem; }
+.price-panel {
+  margin-top: 2.5rem; max-width: 40rem; padding: 2.25rem 2.5rem 2.75rem; background: var(--paper);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 2.5rem), calc(100% - 2.5rem) 100%, 0 100%);
+}
+.price { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem 0.7rem; margin: 0 0 1rem; color: var(--ink); }
+.price strong { font-size: clamp(3rem, 6vw, 4.5rem); line-height: 1; letter-spacing: -0.03em; }
+.price-from, .price-unit { font-size: 1.1rem; color: var(--muted); }
+.price-panel > p:not(.price) { margin: 0; color: var(--muted); max-width: 32rem; }
+.price-panel .btn { margin-top: 1.75rem; }
+
