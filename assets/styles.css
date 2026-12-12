@@ -555,3 +555,4 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
   .plans-grid { grid-template-columns: 1fr; }
   .plan-desc { min-height: 0; }
 }
+.plan-note { margin: 1.75rem 0 0; color: var(--muted); font-size: 0.92rem; }
