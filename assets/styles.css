@@ -364,6 +364,32 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .big-figure-number .count { display: inline-block; min-width: 2ch; text-align: right; }
 .big-figure .big-figure-label { margin: 1.4rem 0 0; max-width: 40ch; color: var(--muted-dark); font-size: clamp(1.15rem, 1.6vw, 1.4rem); letter-spacing: -0.015em; }
 
+/* ---------- The firm: the brand symbol and what stands behind the name ---------- */
+.firm { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: clamp(2rem, 5vw, 5rem); align-items: center; }
+.firm-plate {
+  display: flex; align-items: center; justify-content: center;
+  aspect-ratio: 6 / 5;
+  background: var(--ink);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--cut)), calc(100% - var(--cut)) 100%, 0 100%);
+}
+.firm-mark { width: clamp(8.5rem, 17vw, 14.5rem); height: auto; }
+.firm-text h2 { margin: 0 0 1.25rem; }
+.firm-text .lead { max-width: 34rem; }
+.firm-facts { margin: 2.25rem 0 0; max-width: 34rem; }
+.firm-facts > div { display: flex; justify-content: space-between; gap: 1rem; padding: 0.85rem 0; border-top: 1px solid var(--line); font-size: 0.97rem; }
+.firm-facts > div:last-child { border-bottom: 1px solid var(--line); }
+.firm-facts dt { color: var(--muted); }
+.firm-facts dd { margin: 0; color: var(--ink); font-weight: 500; text-align: right; }
+
+/* ---------- Principles: three statements, set large ---------- */
+.principles { border-bottom: 1px solid var(--line); }
+.principle {
+  display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 1rem clamp(2rem, 5vw, 5rem);
+  padding: clamp(1.75rem, 3vw, 2.5rem) 0; border-top: 1px solid var(--line);
+}
+.principle h3 { margin: 0; font-size: clamp(1.5rem, 2.3vw, 2rem); letter-spacing: -0.025em; line-height: 1.1; }
+.principle p { justify-self: end; width: 100%; max-width: 30rem; margin: 0; color: var(--muted); font-size: 1.02rem; }
+
 /* ---------- FAQ ---------- */
 .faq-grid { display: grid; grid-template-columns: minmax(0, 0.85fr) minmax(0, 1.15fr); gap: clamp(2rem, 5vw, 4rem); align-items: start; }
 .faq-side { position: sticky; top: calc(var(--header-h) + 2rem); }
@@ -414,7 +440,6 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 .footer-col a:hover { color: #fff; }
 .footer-bottom { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem 2rem; padding-top: 1.75rem; font-size: 0.84rem; }
 .footer-bottom p { margin: 0; }
-.footer-disclaimer { max-width: 48rem; color: #958c97; }
 /* The wordmark across the full width closes every page, tone on tone */
 .footer-mark { display: block; width: 100%; height: auto; margin: clamp(2rem, 4vw, 3.25rem) 0 0; opacity: 0.1; user-select: none; }
 
@@ -490,7 +515,7 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
   .hero-grid { flex-direction: column; align-items: flex-start; }
   .hero-shade { background: linear-gradient(0deg, rgba(22, 19, 25, 0.92) 0%, rgba(22, 19, 25, 0.55) 50%, rgba(22, 19, 25, 0.15) 100%); }
 
-  .contact-layout, .split-reasons, .faq-grid, .cta-box { grid-template-columns: 1fr; }
+  .contact-layout, .split-reasons, .faq-grid, .cta-box, .firm { grid-template-columns: 1fr; }
   .contact-form, .direct { grid-column: 1; grid-row: auto; }
   .split-intro, .faq-side { position: static; }
   .cta-box { clip-path: polygon(0 0, 100% 0, 100% calc(100% - 2rem), calc(100% - 2rem) 100%, 0 100%); }
@@ -504,6 +529,8 @@ section[id] { scroll-margin-top: calc(var(--header-h) + 16px); }
 
 @media (max-width: 760px) {
   .head-split { grid-template-columns: 1fr; }
+  .principle { grid-template-columns: 1fr; gap: 0.75rem; }
+  .principle p { justify-self: start; }
   .head-split .lead { justify-self: start; }
   .statement-foot { grid-template-columns: 1fr; }
   .statement-foot .lead { grid-column: 1; }

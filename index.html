@@ -14,7 +14,7 @@
   <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml">
   <link rel="apple-touch-icon" href="/apple-touch-icon.png">
   <link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
-  <link rel="stylesheet" href="/assets/styles.css?v=40">
+  <link rel="stylesheet" href="/assets/styles.css?v=42">
   <script src="/assets/main.js?v=6" defer></script>
   <script src="/assets/carousel.js?v=1" defer></script>
   <script src="/assets/counter.js?v=1" defer></script>
@@ -36,9 +36,9 @@
       <nav class="nav" id="site-nav" aria-label="Main">
         <ul class="nav-links">
           <li><a href="/#services">Services</a></li>
+          <li><a href="/#firm">The firm</a></li>
           <li><a href="/#how-we-work">Why us</a></li>
           <li><a href="/pricing/">Pricing</a></li>
-          <li><a href="/#faq">FAQ</a></li>
         </ul>
         <div class="nav-actions">
           <div class="country" data-country>
@@ -117,6 +117,25 @@
               <p>QuickBooks setup, migration from QuickBooks Desktop or spreadsheets, and catch-up work for books that fell behind.</p>
             </details>
           </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- The firm: the brand symbol and what stands behind the name -->
+    <section class="section" id="firm">
+      <div class="container firm">
+        <div class="firm-plate">
+          <img class="firm-mark" src="/assets/brand-plate.svg" width="452" height="615" alt="" loading="lazy">
+        </div>
+        <div class="firm-text">
+          <h2>One name. <span class="faded">A whole firm behind it.</span></h2>
+          <p class="lead">Lohre &amp; Co. Financial Group is built as a firm, not as a one-person practice. The &amp; in our name stands for the people behind it: a permanent team that keeps your books, and one named account manager who stays your contact.</p>
+          <dl class="firm-facts">
+            <div><dt>We work in</dt><dd>QuickBooks Online</dd></div>
+            <div><dt>Languages</dt><dd>English and German</dd></div>
+            <div><dt>Your contact</dt><dd>One named account manager</dd></div>
+            <div><dt>Replies</dt><dd>Within one business day</dd></div>
+          </dl>
         </div>
       </div>
     </section>
@@ -296,48 +315,35 @@
       </div>
     </section>
 
+    <!-- Principles: three statements, set large -->
+    <section class="section section-paper" id="principles">
+      <div class="container">
+        <div class="head-split">
+          <h2>Three principles. <span class="faded">Every client.</span></h2>
+          <p class="lead">They apply to every set of books we keep, whatever the size of the business.</p>
+        </div>
+        <ul class="principles" role="list">
+          <li class="principle">
+            <h3>Accuracy before speed.</h3>
+            <p>Every bank and card account is reconciled and every figure is checked before it reaches you. Numbers leave our desk only when we can stand behind them.</p>
+          </li>
+          <li class="principle">
+            <h3>Confidential by default.</h3>
+            <p>Your numbers stay between you and us. Only the people who work on your books have access, and you can remove our access to QuickBooks at any time.</p>
+          </li>
+          <li class="principle">
+            <h3>Answers in writing.</h3>
+            <p>Questions are answered by email, so every answer and every decision is on record, for you and for us.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
     <!-- One figure -->
     <section class="section section-dark" id="facts" aria-labelledby="facts-title">
       <div class="container big-figure">
         <p class="big-figure-number"><span class="sr-only">38+</span><span aria-hidden="true"><span class="count" data-count-to="38">38</span>+</span></p>
         <h2 class="big-figure-label" id="facts-title">Clients trust us with their accounting.</h2>
-      </div>
-    </section>
-
-    <!-- FAQ -->
-    <section class="section" id="faq">
-      <div class="container faq-grid">
-        <div class="faq-side">
-          <h2>Questions we hear most.</h2>
-          <p class="lead">Can't find your answer? Write to us and we will reply personally.</p>
-          <a class="btn btn-outline" href="#contact">Ask a question</a>
-        </div>
-        <div class="faq-list">
-          <details>
-            <summary>Do you work with QuickBooks Desktop?</summary>
-            <p>Our focus is QuickBooks Online. If you are on QuickBooks Desktop, we migrate your data to QuickBooks Online as part of onboarding.</p>
-          </details>
-          <details>
-            <summary>I don't use QuickBooks yet. Can you still help?</summary>
-            <p>Yes. We help you choose the right QuickBooks Online plan and set it up properly from the start, including bank feeds, chart of accounts and multi-currency.</p>
-          </details>
-          <details>
-            <summary>Do you file my tax returns?</summary>
-            <p>Not at the moment. We deliver clean, tax-ready books and work alongside your CPA, accountant or tax agent.</p>
-          </details>
-          <details>
-            <summary>How do you access my financial data?</summary>
-            <p>You invite us as an accountant user in QuickBooks Online, and documents are exchanged through secure channels. We never ask for your bank or QuickBooks passwords.</p>
-          </details>
-          <details>
-            <summary>What does it cost?</summary>
-            <p>Every engagement is scoped to your business: transaction volume, accounts and entities. You receive a written proposal after the intro call.</p>
-          </details>
-          <details>
-            <summary>Can we work in German?</summary>
-            <p>Yes. We work in English and German, so you can discuss your numbers in whichever language you prefer, whether your company is in the US, Dubai or the UK.</p>
-          </details>
-        </div>
       </div>
     </section>
 
@@ -395,8 +401,8 @@
         <div class="footer-col">
           <h2>Company</h2>
           <ul>
+            <li><a href="/#firm">The firm</a></li>
             <li><a href="/pricing/">Pricing</a></li>
-            <li><a href="/#faq">FAQ</a></li>
           </ul>
         </div>
         <div class="footer-col">
@@ -410,7 +416,6 @@
       </div>
       <div class="footer-bottom">
         <p>© <span data-year>2026</span> Lohre &amp; Co. Financial Group</p>
-        <p class="footer-disclaimer">Lohre &amp; Co. Financial Group is not a CPA firm and does not provide attest services. QuickBooks is a registered trademark of Intuit Inc.; Lohre &amp; Co. is not affiliated with Intuit.</p>
       </div>
       <img class="footer-mark" src="/assets/logo-wordmark-white.svg?v=2" width="782" height="86" alt="">
     </div>
