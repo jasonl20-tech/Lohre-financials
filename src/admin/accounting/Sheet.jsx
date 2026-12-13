@@ -7,7 +7,7 @@ import { useApi } from '../../shared/api.js';
 import { dayText, exact, figure, joined, money, monthLabel, plural } from '../../shared/format.js';
 import { Empty, Icon } from '../../shared/ui.jsx';
 import { lastDay, shiftMonth } from '../work.jsx';
-import { AccountOptions, CategoryForm, Clips, KINDS, PdfButton, Reading, Screen, Search, TYPES, Txn, accountName, isCategory, isMoney, titleOf, txnOf, useAccounts, useClient, useMonth, useMove } from './parts.jsx';
+import { AccountOptions, CategoryForm, Clips, KINDS, MonthPicker, PdfButton, Reading, Screen, Search, TYPES, Txn, accountName, isCategory, isMoney, titleOf, txnOf, useAccounts, useClient, useMonth, useMove } from './parts.jsx';
 
 export default function Sheet({ item: accountId }) {
   const { path, month, client, currency, at } = useClient();
@@ -19,10 +19,11 @@ export default function Sheet({ item: accountId }) {
   const closed = client.months.find((entry) => entry.month === month)?.state === 'closed';
   const sheet = query.data;
   return (
-    <Screen title={account ? accountName(account) : 'Account'} heading={account ? accountName(account) : 'Account'} back={{ to: at(''), label: 'Back to posting' }}
+    <Screen title={account ? accountName(account) : 'Account'} heading={account ? accountName(account) : 'Account'} back={{ to: at(''), label: 'Back to the transactions' }}
       sub={account && joined(account.number, TYPES[account.type] || account.type, `${monthLabel(month)}${closed ? ', closed' : ''}`)}
       actions={overview.data && (
         <>
+          <MonthPicker />
           <select className="input input-short" aria-label="Another account" value={accountId} onChange={(event) => navigate(at(`accounts/${event.target.value}`))}><AccountOptions accounts={overview.data.accounts} /></select>
           <PdfButton title={account ? accountName(account) : 'Account'} period={joined(monthLabel(month), currency)} until={lastDay(month)} report={sheet && reportOf(sheet, month)} />
         </>

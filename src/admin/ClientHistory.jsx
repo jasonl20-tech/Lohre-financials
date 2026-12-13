@@ -10,6 +10,7 @@ const KINDS = {
   month_closed: ['books', 'book', ({ text }) => <strong>{monthLabel(text)} closed</strong>],
   month_opened: ['books', 'book', ({ text }) => <strong>{monthLabel(text)} opened again</strong>],
   category_set: ['books', 'list', ({ text, count }) => (count === 1 ? <><strong>Category changed</strong>, {text}</> : <strong>{plural(count, 'transaction')} given a category</strong>)],
+  text_set: ['books', 'list', ({ text, count }) => (count === 1 ? <><strong>Text changed</strong>{text && `, ${text}`}</> : <strong>{plural(count, 'text')} changed</strong>)],
   entry_added: ['books', 'plus', ({ text, count }) => (count === 1 ? <><strong>Recorded</strong>{text && `: ${text}`}</> : <strong>{plural(count, 'entry', 'entries')} recorded</strong>)],
   entry_removed: ['books', 'plus', ({ text, count }) => (count === 1 ? <><strong>Taken back</strong>{text && `: ${text}`}</> : <strong>{plural(count, 'entry', 'entries')} taken back</strong>)],
   document_sent: ['books', 'clip', ({ who, text, count }) => <><strong>{who || 'Somebody'}</strong> sent {count === 1 ? text : plural(count, 'document')}</>],

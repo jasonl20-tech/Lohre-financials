@@ -1,10 +1,11 @@
-// A new entry in the books: an expense, a bill, an invoice, money in, a transfer or a journal entry. It is recorded in QuickBooks at once and can be taken back for a day.
+// The form for an entry that a document belongs to: an expense, a bill, an invoice, money in, a transfer or a journal
+// entry. It is recorded in QuickBooks at once and can be taken back for a day.
 import { useId, useState } from 'react';
 import { post, useAction, useApi } from '../../shared/api.js';
 import { exact, figure, joined } from '../../shared/format.js';
 import { Field, Icon, Notice } from '../../shared/ui.jsx';
 import { lastDay } from '../work.jsx';
-import { AccountOptions, Picks, Reading, Screen, categoriesFor, isMoney, useClient } from './parts.jsx';
+import { AccountOptions, Reading, categoriesFor, isMoney, useClient } from './parts.jsx';
 
 /** kind: [name, when it is used]. The payment of an invoice or a bill is posted on the page of the bank. */
 export const ENTRY_KINDS = {
@@ -17,19 +18,6 @@ export const ENTRY_KINDS = {
   transfer: ['Transfer', 'Between two own accounts'],
   journal: ['Journal entry', 'Debit and credit by hand'],
 };
-
-export default function NewEntry({ item: kind }) {
-  const { at, tell } = useClient();
-  const [count, setCount] = useState(0); // a new form after each entry
-  const chosen = ENTRY_KINDS[kind] ? kind : 'expense';
-  return (
-    <Screen title="New entry" heading="New entry" sub="It stands in QuickBooks at once. You can take it back for a day.">
-      <div className="client-bar"><Picks label="Kind of entry" items={Object.entries(ENTRY_KINDS).map(([key, [name]]) => [at(`new/${key}`), name, key === chosen])} /></div>
-      <p className="row-meta picks-note">{ENTRY_KINDS[chosen][1]}</p>
-      <div className="screen-form"><EntryForm key={`${chosen}/${count}`} kind={chosen} onRecorded={(...done) => { tell(...done); setCount(count + 1); }} /></div>
-    </Screen>
-  );
-}
 
 const LINE = { account: '', item: '', amount: '', tax: '', text: '', side: 'debit', who: '' };
 const amountOf = (text) => Number(String(text).replace(/[,\s]/g, '')) || 0;

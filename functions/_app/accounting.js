@@ -6,7 +6,7 @@ import { endOf, monthOf, shiftMonth, statesOf, today, yearStart } from './books.
 import { amountOf, refuse } from './clients.js';
 import { recategorize } from './entries.js';
 import { HttpError, line, lines, readJson } from './http.js';
-import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readEntry, readFilesOf, readJournal, readLedger, readTax, readTrade, round, sidesOf, tableOf } from './ledger.js';
+import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readBalances, readEntry, readFilesOf, readJournal, readLedger, readTax, readTrade, round, sidesOf, tableOf } from './ledger.js';
 import { withBooks } from './quickbooks.js';
 
 const MONTH = /^20\d\d-(0[1-9]|1[0-2])-01$/;
@@ -30,16 +30,14 @@ const QUESTIONS = `SELECT w.txn, w.month, a.created_at AS asked_at, a.body,
 export async function accounting({ db, params }) {
   const [client] = await statesOf(db, params.id);
   if (!client) throw new HttpError(404);
-  const [periods, figures, questions, [connection], waiting] = await db.batch([
+  const [periods, figures, questions, [connection]] = await db.batch([
     [`SELECT p.month, p.status, p.summary, p.revenue, p.expenses, p.closed_at, u.name AS closed_by
       FROM portal.periods p LEFT JOIN portal.users u ON u.id = p.closed_by WHERE p.client_id = $1 ORDER BY p.month DESC`, [params.id]],
     [`SELECT month, income, cogs, expenses, other_income, other_expenses, net_income FROM portal.qbo_months WHERE client_id = $1 ORDER BY month DESC`, [params.id]],
     [QUESTIONS, [params.id]],
     ['SELECT realm_id, environment, balances, work FROM portal.qbo_connections WHERE client_id = $1', [params.id]],
-    // Lines of bank statements that wait to be posted
-    [`SELECT account_id, date_trunc('month', date)::date AS month, count(*)::int AS count FROM portal.bank_lines WHERE client_id = $1 AND txn IS NULL GROUP BY 1, 2 ORDER BY 2`, [params.id]],
   ]);
-  return { client, periods, figures, questions, connection: connection || null, waiting, today: today() };
+  return { client, periods, figures, questions, connection: connection || null, today: today() };
 }
 
 // ---------- The months ----------
@@ -118,6 +116,32 @@ export const sheet = (ctx) => withBooks(ctx, async ({ read, accounts: chart, cur
   let balance = start;
   const entries = items.filter((item) => item.date >= month).map((item) => { balance = round(balance + grown(item)); return { ...item, balance }; });
   return { currency, account, month, from, opening: start, closing: balance, items: entries, files: await filesOf(ctx, entries), accounts: chart };
+});
+
+/**
+ * Every account in the financial year of a month at once: { from, to, opening: { [account]: what stood on it before,
+ * debits positive }, items: [a line on an account, contra: the accounts on the other side of its transaction], files }.
+ */
+export const ledger = (ctx) => withBooks(ctx, async ({ read, accounts: chart, multicurrency }) => {
+  const client = await ctx.db.one('SELECT year_end FROM portal.clients WHERE id = $1', [ctx.params.id]);
+  const from = yearStart(monthIn(ctx), client.year_end);
+  const to = endOf(shiftMonth(from, 11));
+  const [{ items, opening }, balances] = await Promise.all([readLedger(read, { accounts: chart, ids: null, from, to, multicurrency, splits: false }), readBalances(read, endOf(shiftMonth(from, -1)))]);
+  const transactions = Map.groupBy(items, txnOf);
+  const isTax = new Set(chart.filter((account) => account.tax).map((account) => account.id));
+  const contraOf = (item) => {
+    const others = transactions.get(txnOf(item)).filter((other) => other.account_id !== item.account_id);
+    const across = others.filter((other) => (other.debit - other.credit) * (item.debit - item.credit) < 0);
+    const ids = [...new Set((across.length ? across : others).map((other) => other.account_id))];
+    const named = ids.filter((id) => !isTax.has(id));
+    return named.length ? named : ids;
+  };
+  return {
+    from, to,
+    opening: Object.fromEntries(chart.filter((account) => !isYearly(account.type)).map((account) => [account.id, round((opening[account.id] ?? balances[account.id] ?? 0) * (growsByDebit(account.type) ? 1 : -1))]).filter(([, value]) => value)),
+    items: items.filter((item) => item.debit || item.credit).map((item) => ({ ...Object.fromEntries(['id', 'type', 'entity', 'date', 'number', 'name', 'memo', 'debit', 'credit', 'account', 'account_id'].map((key) => [key, item[key]])), contra: contraOf(item) })),
+    files: await filesOf(ctx, items),
+  };
 });
 
 /** One transaction with everything that belongs to it: what it does to which account, and its files. */

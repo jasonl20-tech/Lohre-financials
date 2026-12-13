@@ -9,7 +9,7 @@ import { layout, pdfOf, saveFile } from '../pdf.js';
 import { STATES, lastMonths, shiftMonth } from '../work.jsx';
 
 /**
- * The books that are open: { id, path, client, connection, questions, periods, figures, month, today, currency, at, tell }.
+ * The books that are open: { id, path, client, connection, books, questions, periods, figures, month, today, currency, at, tell }.
  *   path: address of the accounting API of this client; at(page, query): address of a page here, in the same month
  *   tell(text, undo): says at the bottom of the screen what was done, and how to take it back
  */
@@ -20,7 +20,7 @@ export const Reading = ({ query }) => (query.error ? <Notice>{query.error.messag
 
 // ---------- Pages ----------
 /**
- * A page of the accounting. The tab already says what it is, so only pages below a tab have a heading, with the way back.
+ * A page of the accounting. The sidebar already says what it is, so only pages below one have a heading, with the way back.
  * Everything else in the line above the content: sub on the left, actions on the right.
  */
 export function Screen({ title, heading, back, sub, actions, children }) {
@@ -65,18 +65,20 @@ export function useMonth() {
   return (month) => setSearch((now) => { now.set('month', month.slice(0, 7)); return now; });
 }
 
-export function MonthPicker() {
+/** waiting: the month of every line that is to be posted. */
+export function MonthPicker({ waiting = [] }) {
   const { client, month, today } = useClient();
   const choose = useMonth();
   const months = [...new Set([...lastMonths(today, 36), month])].sort().reverse();
   const stateOf = (value) => client.months.find((entry) => entry.month === value)?.state;
   const at = months.indexOf(month);
+  const left = (value) => waiting.filter((entry) => entry === value).length;
   const arrow = (by, icon, label) => <button type="button" aria-label={label} disabled={!months[at + by]} onClick={() => choose(months[at + by])}><Icon name={icon} /></button>;
   return (
     <div className="picker">
       {arrow(1, 'left', 'Month before')}
       <select aria-label="Month" value={month} onChange={(event) => choose(event.target.value)}>
-        {months.map((value) => <option key={value} value={value}>{monthLabel(value)}{stateOf(value) && `, ${STATES[stateOf(value)]}`}</option>)}
+        {months.map((value) => <option key={value} value={value}>{monthLabel(value)}{left(value) ? `, ${left(value)} to post` : stateOf(value) === 'closed' || !waiting.length ? stateOf(value) && `, ${STATES[stateOf(value)]}` : ''}</option>)}
       </select>
       {arrow(-1, 'right', 'Month after')}
     </div>
@@ -97,9 +99,11 @@ export const TYPES = {
   Bank: 'Bank account', 'Credit Card': 'Card', 'Accounts Receivable': 'What customers owe', 'Accounts Payable': 'What is owed to suppliers', Income: 'Income', 'Other Income': 'Other income', 'Cost of Goods Sold': 'Cost of goods sold',
   Expense: 'Costs', 'Other Expense': 'Other costs', 'Other Current Asset': 'Current asset', 'Fixed Asset': 'Fixed asset', 'Other Asset': 'Other asset', 'Other Current Liability': 'Short-term debt', 'Long Term Liability': 'Long-term debt', Equity: 'Equity',
 };
+/** What an account is, for somebody who does not know its name: "Costs · Profit and loss". */
+export const kindOf = ({ type }) => TYPES[type] && `${TYPES[type]} · ${['Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense'].includes(type) ? 'Profit and loss' : 'Balance sheet'}`;
 export const groupOf = (account) => Object.keys(GROUPS).find((name) => GROUPS[name].includes(account.type));
 /** Whether a transaction can be given this account as its category. QuickBooks keeps the other accounts by itself. */
-export const isCategory = (account) => Boolean(account) && !['Bank and cards', 'Customers and suppliers'].includes(groupOf(account));
+export const isCategory = (account) => Boolean(account) && !account.tax && !['Bank and cards', 'Customers and suppliers'].includes(groupOf(account));
 export const isMoney = (account) => groupOf(account) === 'Bank and cards';
 /** Only on a bank or card account money came in or went out. Everything else, such as an invoice, is shown without a sign. */
 export const amountOn = (accounts, item) => (accounts.some((account) => account.id === item.account_id && isMoney(account)) ? item.amount : Math.abs(item.amount));

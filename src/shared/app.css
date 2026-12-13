@@ -140,7 +140,7 @@ select.input {
 .side :focus-visible { outline-color: var(--rose-light); }
 .side-logo { align-self: flex-start; margin: 0 0.5rem 2.2rem; }
 .side-logo img { width: 164px; height: auto; }
-.side-nav { display: grid; gap: 0.25rem; }
+.side-nav { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0.25rem; }
 .side-link {
   display: flex; align-items: center; gap: 0.85rem; padding: 0.7rem 0.85rem; border-radius: var(--radius);
   color: var(--muted-dark); font-size: 0.9375rem; text-decoration: none;
@@ -148,6 +148,11 @@ select.input {
 .side-link:hover { color: #fff; }
 .side-link[aria-current="page"] { background: var(--ink-2); color: #fff; }
 .side-count { margin-left: auto; color: var(--rose-light); font-size: 0.875rem; font-weight: 500; font-variant-numeric: tabular-nums; }
+.side-group { min-width: 0; }
+.side-sub { display: flex; align-items: center; padding: 0.45rem 0.85rem 0.45rem 2.9rem; border-radius: var(--radius); color: var(--muted-dark); font-size: 0.9375rem; text-decoration: none; }
+.side-sub:hover { color: #fff; }
+.side-sub[aria-current="page"] { background: var(--ink-2); color: #fff; }
+.side-client { display: block; padding-top: 0; overflow: hidden; color: #fff; font-size: 0.8125rem; text-overflow: ellipsis; white-space: nowrap; }
 .side-foot { display: grid; gap: 0.9rem; margin-top: auto; padding: 1.1rem 0.4rem 0; border-top: 1px solid rgba(255, 255, 255, 0.12); }
 .who { display: flex; align-items: center; gap: 0.75rem; min-width: 0; }
 .who-text { display: grid; min-width: 0; line-height: 1.35; }

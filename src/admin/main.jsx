@@ -11,13 +11,15 @@ import { QuickBooks } from './QuickBooks.jsx';
 import Team from './Team.jsx';
 import './admin.css';
 import Accounting from './accounting/Accounting.jsx';
+import AccountingNav from './accounting/Nav.jsx';
 
 start({
   area: 'admin',
   who: (user) => ({ name: user.name, detail: user.isOwner ? 'Owner' : 'Lohre & Co. team' }),
   nav: [
     { to: '/', label: 'Overview', icon: 'home' },
-    { to: '/clients', label: 'Clients', icon: 'building' },
+    { to: '/clients', label: 'Clients', icon: 'building', except: /\/accounting/ },
+    { label: 'Accounting', View: AccountingNav },
     { to: '/inquiries', label: 'Inquiries', icon: 'inbox', count: 'inquiries' },
     { to: '/quickbooks', label: 'QuickBooks', icon: 'book' },
     { to: '/messages', label: 'Messages', icon: 'message', count: 'messages' },

@@ -1,31 +1,33 @@
-// API for posting the bank: every line of a bank or card account gets the account on its other side. A line is either a
-// transaction that QuickBooks took from the bank and left without a category, or a line of a statement that was imported
-// here, because Intuit gives nobody the list "For review". Posting writes it into QuickBooks at once.
+// API for posting the bank: every line of a bank or card account gets the account on its other side. Intuit gives nobody
+// the list "For review", so bank rules in QuickBooks put each new line on the account "Unposted". What lies there, or was
+// left without a category, is listed here to be posted. Posting writes it into QuickBooks at once.
 import { NOT_A_CATEGORY, filesOf, monthIn, sorted, txnOf } from './accounting.js';
 import { auditEntry } from './auth.js';
 import { endOf, monthOf, shiftMonth, statesOf, today } from './books.js';
 import { refuse } from './clients.js';
-import { assign, linesIn, netOf } from './entries.js';
+import { annotate, assign, linesIn, netOf, payWith, unpayWith } from './entries.js';
 import { HttpError, UUID, line, readJson } from './http.js';
-import { growsByDebit, isParked, readBalance, readLedger, readMoves, readNames, readTaxes, readUnpaid, round } from './ledger.js';
-import { enter } from './posting.js';
+import { isParked, readLedger, readMoves, readPrimanota, readTaxes, readUnpaid, round } from './ledger.js';
 import { withBooks } from './quickbooks.js';
 
 const isMoney = (account) => ['Bank', 'Credit Card'].includes(account?.type);
-const moneyAccount = (chart, id) => { const found = chart.find((account) => account.id === String(id)); return isMoney(found) ? found : refuse('Please choose a bank or card account.'); };
 // What can be posted and corrected here. Everything else on a bank account, such as the payment of an invoice, has its own form.
 const POSTABLE = ['Purchase', 'Deposit'];
+// What can be given another text here
+const NOTED = [...POSTABLE, 'Payment', 'BillPayment', 'Transfer', 'SalesReceipt', 'RefundReceipt', 'JournalEntry'];
+const noteIn = (form) => (typeof form.text === 'string' ? line(form.text).slice(0, 1000) : null);
 
 // ---------- What lines of before say about a new one ----------
 const plain = (text) => ` ${String(text || '').toLowerCase().replace(/[^\p{L}\d]+/gu, ' ').trim()} `;
 /** What a transaction is recognised by: the name, or the words at the start of the bank's text. */
-const keyOf = (item) => (item.name ? plain(item.name) : ` ${plain((item.memo || '').replace(/\d+/g, ' ')).trim().split(' ').slice(0, 2).join(' ')} `);
+const keyOf = (item) => (item.name ? plain(item.name) : ` ${plain((item.bank || item.memo || '').replace(/\d+/g, ' ')).trim().split(' ').slice(0, 2).join(' ')} `);
+const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / 86_400_000;
 const mostOf = (counts) => Object.entries(counts || {}).sort((a, b) => b[1] - a[1])[0];
 const count = (counts, key) => { counts[key] = (counts[key] || 0) + 1; };
 
 /** suggest(item): the account that similar lines were posted to in the last six months, { account, count }. */
 function learn(earlier, chart) {
-  const usable = new Set(chart.filter((account) => !account.inactive && !isParked(account) && !NOT_A_CATEGORY.includes(account.type)).map((account) => account.id));
+  const usable = new Set(chart.filter((account) => !account.inactive && !account.tax && !isParked(account) && !NOT_A_CATEGORY.includes(account.type)).map((account) => account.id));
   const used = new Map();
   for (const item of earlier) {
     const key = keyOf(item);
@@ -35,110 +37,129 @@ function learn(earlier, chart) {
   }
   const keys = [...used.keys()].sort((a, b) => b.length - a.length);
   return (item) => {
-    const words = plain(`${item.name || ''} ${item.memo || ''}`);
+    const words = plain(`${item.name || ''} ${item.bank || item.memo || ''}`);
     const best = mostOf(used.get(keyOf(item)) || used.get(keys.find((key) => words.includes(key))));
     return best ? { account: best[0], count: best[1] } : null;
   };
 }
 
-/** The VAT code each account was used with most in the last six months: { [account]: code }. */
-async function usualTaxes(read) {
-  const from = shiftMonth(monthOf(today()), -6);
+/** The payments and deposits between two days as Intuit keeps them, the latest first. */
+const entriesIn = async (read, from, to) => (await Promise.all(POSTABLE.map(async (entity) => {
+  const rows = (await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${to}' orderby TxnDate desc maxresults 1000` })).QueryResponse?.[entity] || [];
+  return rows.map((row) => ({ ...row, txn: `${entity}/${row.Id}` }));
+}))).flat();
+
+/** The VAT code each account was used with most: { [account]: code }. */
+function usualTaxes(entries) {
   const used = {};
-  await Promise.all(POSTABLE.map(async (entity) => {
-    const rows = (await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${today()}' maxresults 1000` })).QueryResponse?.[entity] || [];
-    for (const detail of rows.flatMap((row) => row.Line || []).map((row) => row[row.DetailType])) if (detail?.AccountRef && detail.TaxCodeRef) count(used[detail.AccountRef.value] ||= {}, detail.TaxCodeRef.value);
-  }));
+  for (const detail of entries.flatMap((row) => row.Line || []).map((row) => row[row.DetailType])) if (detail?.AccountRef && detail.TaxCodeRef) count(used[detail.AccountRef.value] ||= {}, detail.TaxCodeRef.value);
   return Object.fromEntries(Object.entries(used).map(([account, codes]) => [account, mostOf(codes)[0]]));
 }
 
+/** The deposits that were posted here as the payment of an invoice: Map(transaction: number of the invoice). */
+const settledBy = async (ctx, txn = 'Deposit/%') => new Map((await ctx.db.query(
+  `SELECT DISTINCT ON (detail->>'txn') detail->>'txn' AS txn, detail->>'to' AS posted FROM portal.audit_log
+   WHERE client_id = $1 AND action = 'category_set' AND detail->>'txn' LIKE $2 ORDER BY detail->>'txn', at DESC`, [ctx.params.id, txn],
+)).filter((row) => row.posted?.startsWith('Invoice ')).map((row) => [row.txn, row.posted.slice(8)]));
+
 // ---------- The page ----------
-/** A bank or card account for a month: what is to be posted (open), what is posted, and all that can be chosen for it. */
+/** All lines of the bank and card accounts in a month, by account and date, those to be posted (open) and those that are, and all that can be chosen for them. */
 export const bank = (ctx) => withBooks(ctx, async ({ read, accounts: chart, currency, multicurrency, vat }) => {
   const month = monthIn(ctx);
-  const account = moneyAccount(chart, ctx.url.searchParams.get('account'));
-  const [{ items, opening }, earlier, taxes, usual, imported] = await Promise.all([
-    readLedger(read, { accounts: chart, ids: [account.id], from: month, to: endOf(month), multicurrency }),
-    readMoves(read, chart, shiftMonth(monthOf(today()), -6), today(), multicurrency),
-    vat ? readTaxes(read) : [], vat ? usualTaxes(read) : {},
-    ctx.db.query(`SELECT id AS line, date, text AS memo, amount FROM portal.bank_lines WHERE client_id = $1 AND account_id = $2 AND txn IS NULL AND date BETWEEN $3::date AND $4::date ORDER BY date, added_at, key`, [ctx.params.id, account.id, month, endOf(month)]),
+  const ids = chart.filter((entry) => isMoney(entry) && !entry.inactive).map((entry) => entry.id);
+  const since = shiftMonth(monthOf(today()), -6);
+  const [ledger, earlier, taxes, entries, received, settled] = await Promise.all([
+    readLedger(read, { accounts: chart, ids, from: month, to: endOf(month), multicurrency }),
+    readMoves(read, chart, since, today(), multicurrency),
+    vat ? readTaxes(read) : [], entriesIn(read, [since, month].sort()[0], [today(), endOf(month)].sort()[1]),
+    read('query', { query: `select * from Payment where TxnDate >= '${month}' and TxnDate <= '${endOf(month)}' maxresults 1000` }),
+    settledBy(ctx),
   ]);
-  // A line of a statement can pay an invoice or a bill, and belongs to a supplier or customer we may know
-  const [invoices, bills, vendors, customers] = imported.length ? await Promise.all([readUnpaid(read, 'Invoice', today()), readUnpaid(read, 'Bill', today()), readNames(read, 'Vendor'), readNames(read, 'Customer')]) : [];
-  const suggest = learn(earlier, chart);
+  // Bank rules put the text of the bank on the line, not on the transaction, so the list of transactions is without it
+  const texts = new Map(entries.map((row) => [row.txn, row.Line?.find((part) => part.Description)?.Description?.replace(/&amp;/gi, '&')]));
+  const withText = (item) => { const bank = texts.get(txnOf(item)) || null; return { ...item, bank, memo: item.memo || bank }; };
+  // A deposit that consists of the payment of an invoice belongs to what customers owe
+  const receivable = chart.find((entry) => entry.type === 'Accounts Receivable' && !entry.inactive);
+  const linked = (wanted) => new Set(entries.filter((row) => row.Line?.length && row.Line.every((part) => wanted.includes(part.LinkedTxn?.[0]?.TxnType))).map((row) => row.txn));
+  const payments = linked(['Payment']);
+  const sales = linked(['SalesReceipt', 'Payment']); // its income stands on the receipts
+  const withPayment = (item) => (receivable && payments.has(txnOf(item)) ? { ...item, category: receivable.name, category_id: receivable.id, categories: undefined } : sales.has(txnOf(item)) ? { ...item, category: 'Sales receipts', category_id: null, categories: undefined } : item);
+  const all = ledger.items.map(withText).map(withPayment);
+  // With all accounts in one list, a transfer between two of them stands there once, as money that went out
+  const items = all.filter((item) => !(item.amount > 0 && ids.includes(item.category_id) && all.some((other) => txnOf(other) === txnOf(item) && other.account_id === item.category_id)));
+  const suggest = learn(earlier.map(withText), chart);
   const parked = new Map(chart.filter(isParked).map((entry) => [entry.id, entry.name]));
   const isOpen = (item) => parked.has(item.category_id) || item.categories?.some((name) => [...parked.values()].includes(name));
-  const personIn = (item) => {
-    const words = plain(item.memo);
-    const found = (item.amount < 0 ? vendors : customers).filter((person) => plain(person.name).trim().length > 2 && words.includes(plain(person.name))).sort((a, b) => b.name.length - a.name.length)[0];
-    return found ? { name: found.name, person: found.id } : {};
+  // A bank rule does not look whether the same payment was entered by hand before. Those entries never came from the bank.
+  const byHand = items.filter((item) => !isOpen(item) && !item.cleared);
+  const twinOf = (item) => {
+    const at = item.cleared ? byHand.findIndex((other) => other.account_id === item.account_id && other.amount === item.amount && days(other.date, item.date) <= 7) : -1;
+    if (at < 0) return null;
+    const [{ entity, name, number, date, category, categories }] = byHand.splice(at, 1);
+    return { entity, name, number, date, category, categories };
   };
-  const open = [
-    ...items.filter(isOpen).map((item) => ({ ...item, postable: POSTABLE.includes(item.entity) && parked.has(item.category_id) })),
-    ...imported.map((item) => { const own = { ...item, amount: Number(item.amount), postable: true }; return { ...own, ...personIn(own) }; }),
-  ].map((item) => ({ ...item, suggestion: suggest(item) })).sort((a, b) => a.date.localeCompare(b.date));
-  const start = opening[account.id] ?? await readBalance(read, account.id, endOf(shiftMonth(month, -1)));
-  const sign = growsByDebit(account.type) ? 1 : -1;
+  const codes = new Map(entries.map((row) => [row.txn, [...new Set((row.Line || []).map((part) => part[part.DetailType]?.TaxCodeRef?.value))]]));
+  // Who paid, and which invoice. Only what was posted here is taken off its invoice again here.
+  const paidBy = new Map((received.QueryResponse?.Payment || []).map((row) => [String(row.Id), row]));
+  const links = new Map(entries.filter((row) => payments.has(row.txn) && row.Line.length === 1).map((row) => [row.txn, paidBy.get(String(row.Line[0].LinkedTxn[0].TxnId))]));
+  const paidWith = (txn) => {
+    const payment = links.get(txn);
+    const invoice = settled.has(txn) && payment?.Line?.length === 1 && payment.Line[0].LinkedTxn?.[0]?.TxnType === 'Invoice' ? String(payment.Line[0].LinkedTxn[0].TxnId) : null;
+    return payment && { name: payment.CustomerRef?.name || null, payment: String(payment.Id), invoice, number: settled.get(txn) || null };
+  };
+  const place = new Map(chart.filter(isMoney).sort((a, b) => (a.type === 'Credit Card') - (b.type === 'Credit Card') || (a.number || '').localeCompare(b.number || '', 'en', { numeric: true }) || a.name.localeCompare(b.name, 'en')).map((entry, index) => [entry.id, index]));
+  const list = items.map((item) => {
+    const open = Boolean(isOpen(item));
+    const used = codes.get(txnOf(item));
+    const paid = !open && paidWith(txnOf(item));
+    return {
+      ...item, open, postable: POSTABLE.includes(item.entity) && (open ? parked.has(item.category_id) : Boolean(item.category_id)),
+      ...(open ? { suggestion: suggest(item), twin: twinOf(item) } : { tax: used?.length === 1 ? used[0] : null, ...(paid && { paid }) }),
+    };
+  }).sort((a, b) => place.get(a.account_id) - place.get(b.account_id) || a.date.localeCompare(b.date));
+  const invoices = list.some((item) => item.paid?.invoice || (item.open && item.postable && item.entity === 'Deposit')) ? (await readUnpaid(read, 'Invoice', today())).items : [];
   return {
-    currency, account, accounts: chart, vat, taxes, usual, open, posted: items.filter((item) => !isOpen(item)).reverse(), files: await filesOf(ctx, items),
-    invoices: invoices?.items || [], bills: bills?.items || [], closing: round(items.reduce((sum, item) => sum + (item.debit - item.credit) * sign, start)),
+    currency, accounts: chart, vat, taxes, usual: usualTaxes(entries), items: list, invoices, files: await filesOf(ctx, items),
   };
+});
+
+/** Everything that is posted in a month, not only on the bank: { records, files }. */
+export const primanota = (ctx) => withBooks(ctx, async ({ read, accounts, multicurrency, vat }) => {
+  const month = monthIn(ctx);
+  const records = await readPrimanota(read, accounts, month, endOf(month), { taxes: vat ? await readTaxes(read) : [], multicurrency });
+  return { records, files: await filesOf(ctx, records) };
 });
 
 // ---------- Posting ----------
 /**
- * Posts a line, or posts it anew with other accounts. form: { line } for a line of a statement or { entity, id } for a
- * transaction in QuickBooks, account (the bank account), lines: [{ account, tax, amount }] with the tax in the amounts, or
- * target: { kind: 'invoice' or 'bill', id } for what is paid with it. request: see enter() in posting.js.
+ * Posts a transaction, or posts it anew with other accounts. form: { entity, id, number, text, lines: [{ account, tax,
+ * amount }] } with the tax in the amounts; number is that of the document and text our own, only where they change.
+ * With text alone nothing else is changed. Returns the lines of
+ * before as well, with which it can be taken back. A deposit can also be the payment of an invoice: { request, entity, id, invoice }, taken back with { entity, id, payment, account };
+ * without an account it goes back to the one for what is to be posted.
  */
 export async function post(ctx) {
   const form = await readJson(ctx.request);
-  return form.line ? postLine(ctx, form) : postAgain(ctx, form);
-}
-
-async function postLine(ctx, form) {
-  if (!UUID.test(form.line)) throw new HttpError(400);
-  const row = await ctx.db.one('SELECT id, account_id, date, text, amount, txn FROM portal.bank_lines WHERE id = $1 AND client_id = $2', [form.line, ctx.params.id]);
-  if (!row) throw new HttpError(404, 'This line was removed.');
-  if (row.txn) refuse('This line is posted already.');
-  const chart = (await ctx.db.one('SELECT accounts FROM portal.qbo_connections WHERE client_id = $1', [ctx.params.id]))?.accounts || [];
-  const own = moneyAccount(chart, row.account_id);
-  const total = Math.abs(Number(row.amount));
-  const isOut = Number(row.amount) < 0;
-  const given = Array.isArray(form.lines) ? form.lines : [];
-  const entry = { request: form.request, date: row.date, memo: row.text, account: own.id, document: form.document };
-  const other = given.length === 1 && chart.find((account) => account.id === String(given[0].account));
-  if (form.target) {
-    if (isOut !== (form.target.kind === 'bill')) refuse('This does not fit the direction of the money.');
-    Object.assign(entry, { kind: isOut ? 'paid' : 'received', target: form.target.id, amount: total.toFixed(2) });
-  } else if (isMoney(other)) {
-    Object.assign(entry, { kind: 'transfer', account: isOut ? own.id : other.id, to: isOut ? other.id : own.id, lines: [{ amount: total.toFixed(2) }] });
-  } else {
-    if (round(given.reduce((sum, part) => sum + Number(part.amount), 0)) !== total) refuse(`The parts must add up to ${total.toFixed(2)}.`);
-    // Money that comes back on a card lowers the costs there; on a bank account it is money in
-    const isCard = own.type === 'Credit Card';
-    Object.assign(entry, { kind: isOut || isCard ? 'expense' : 'deposit', back: !isOut && isCard, name: form.person && (isOut || !isCard) ? { id: String(form.person) } : undefined, lines: given.map((part) => ({ ...part, text: row.text })) });
-  }
-  const made = await enter(ctx, entry);
-  await ctx.db.query('UPDATE portal.bank_lines SET txn = $3 WHERE id = $1 AND client_id = $2', [row.id, ctx.params.id, `${made.entity}/${made.id}`]);
-  return { entity: made.entity, id: made.id, total: made.total, expected: total };
-}
-
-async function postAgain(ctx, form) {
   const id = String(form.id);
+  const text = noteIn(form);
+  if (text !== null && !form.lines && NOTED.includes(form.entity) && /^\d{1,20}$/.test(id)) return setText(ctx, form.entity, id, text);
   if (!POSTABLE.includes(form.entity) || !/^\d{1,20}$/.test(id)) refuse('This kind of transaction can only be changed in QuickBooks itself.');
+  if (form.invoice || form.payment) return payInvoice(ctx, form, id);
   const given = Array.isArray(form.lines) ? form.lines.slice(0, 50) : [];
+  const hasNumber = typeof form.number === 'string' && form.entity === 'Purchase'; // deposits have none
+  const set = { ...(hasNumber && { DocNumber: line(form.number).slice(0, 21) || undefined }), ...(text !== null && { PrivateNote: text || undefined }) };
   return withBooks(ctx, async ({ read, write, accounts: chart, currency, vat }) => {
     const [taxes, [client]] = await Promise.all([vat ? readTaxes(read) : [], statesOf(ctx.db, ctx.params.id)]);
     const side = form.entity === 'Deposit' ? 'sales' : 'purchases';
     const rateOf = (code) => taxes.find((tax) => tax.id === String(code))?.[side];
     const nameOf = (lines) => [...new Set(lines.map((part) => chart.find((account) => account.id === part.account)?.name))].join(', ');
     let before;
-    const transaction = await assign({ read, write }, { entity: form.entity, id, vat }, (found) => {
+    const transaction = await assign({ read, write }, { entity: form.entity, id, vat, set }, (found) => {
       if (client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed') refuse('The month of this transaction is closed. Open it again first.');
-      before = { total: Number(found.TotalAmt), lines: linesIn(found, rateOf) || refuse('This transaction has products or payments on it and can only be changed in QuickBooks itself.') };
+      before = { total: Number(found.TotalAmt), number: found.DocNumber || '', text: found.PrivateNote || '', lines: linesIn(found, rateOf) || refuse('This transaction has products or payments on it and can only be changed in QuickBooks itself.') };
       const lines = given.map((part) => {
         const account = chart.find((entry) => entry.id === String(part.account) && !entry.inactive && !NOT_A_CATEGORY.includes(entry.type)) || refuse('Please choose the contra account from the list.');
+        if (account.tax) refuse('QuickBooks keeps the accounts of the sales tax itself. Record this payment there under Taxes.');
         // Only taking a posting back may leave the code empty, where there was none before
         if (vat && !taxes.some((tax) => tax.id === String(part.tax)) && !isParked(account)) refuse('Please choose the VAT code.');
         const amount = Number(part.amount);
@@ -154,72 +175,53 @@ async function postAgain(ctx, form) {
       ['DELETE FROM portal.txn_questions WHERE client_id = $1 AND txn = $2', [ctx.params.id, `${form.entity}/${id}`]],
       auditEntry(ctx.user.id, 'category_set', ctx.params.id, { txn: `${form.entity}/${id}`, name: String(name).slice(0, 120), date: transaction.TxnDate, currency, from: nameOf(before.lines), to: nameOf(given.map((part) => ({ account: String(part.account) }))) }),
     ]);
-    return { entity: form.entity, id, total: Number(transaction.TotalAmt), expected: before.total, before: before.lines };
+    return { entity: form.entity, id, total: Number(transaction.TotalAmt), expected: before.total, before: { lines: before.lines, ...(hasNumber && { number: before.number }), ...(text !== null && { text: before.text }) } };
   });
 }
 
-// ---------- Statements of the bank ----------
-const DAY = 86_400_000;
-const isDate = (value) => /^20\d\d-\d\d-\d\d$/.test(value) && !Number.isNaN(Date.parse(value));
-const days = (a, b) => Math.abs(Date.parse(a) - Date.parse(b)) / DAY;
-const NEAR = 4; // days between the bank's date and the one in the books
-
-/**
- * Takes over the lines of a statement. form: { account, lines: [{ date, text, amount }] }, amount negative when money went
- * out. Lines that are in the books already are recognised by amount and date and need no posting.
- * Returns { import, added, found (in the books already), known (imported before), closed (in a closed month) }.
- */
-export async function linesAdd(ctx) {
-  const form = await readJson(ctx.request, 2 * 1024 * 1024);
-  const given = Array.isArray(form.lines) ? form.lines : [];
-  if (!given.length) refuse('There are no lines in this file.');
-  if (given.length > 3000) refuse('This file has more than 3,000 lines. Please import shorter periods.');
-  const seen = {};
-  const all = given.map((row) => {
-    const own = { date: String(row.date), text: line(row.text).slice(0, 500) || 'Without a text', amount: round(Number(row.amount)) };
-    if (!isDate(own.date) || own.date > today() || !own.amount || Math.abs(own.amount) >= 1e11) refuse(`This line cannot be read: ${[row.date, row.text, row.amount].join(', ').slice(0, 120)}`);
-    const key = `${own.date}|${own.amount.toFixed(2)}|${own.text.toLowerCase()}`;
-    count(seen, key); // the same payment twice on a day is two lines
-    return { ...own, key: `${key}|${seen[key]}` };
+/** Changes only the text of a transaction. Returns the one of before. */
+const setText = (ctx, entity, id, text) => withBooks(ctx, async ({ read, write }) => {
+  const [client] = await statesOf(ctx.db, ctx.params.id);
+  let before;
+  await annotate({ read, write }, { entity, id, text }, (found) => {
+    if (client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed') refuse('The month of this transaction is closed. Open it again first.');
+    before = found.PrivateNote || '';
   });
-  const dates = all.map((row) => row.date).sort();
-  if (days(dates[0], dates.at(-1)) > 400) refuse('This file covers more than a year. Please import shorter periods.');
-  return withBooks(ctx, async ({ read, accounts: chart, multicurrency }) => {
-    const account = moneyAccount(chart, form.account);
-    const shift = (date, by) => new Date(Date.parse(date) + by * DAY).toISOString().slice(0, 10);
-    const [{ items }, old, [client]] = await Promise.all([
-      readLedger(read, { accounts: chart, ids: [account.id], from: shift(dates[0], -NEAR), to: shift(dates.at(-1), NEAR), multicurrency }),
-      ctx.db.query('SELECT key, txn FROM portal.bank_lines WHERE client_id = $1 AND account_id = $2', [ctx.params.id, account.id]),
-      statesOf(ctx.db, ctx.params.id),
-    ]);
-    const known = new Set(old.map((row) => row.key));
-    const taken = new Set(old.map((row) => row.txn).filter(Boolean));
-    const closed = new Set(client.months.filter((month) => month.state === 'closed').map((month) => month.month));
-    const fresh = all.filter((row) => !known.has(row.key));
-    const rows = fresh.filter((row) => !closed.has(monthOf(row.date)));
-    for (const row of rows) {
-      const [match] = items.filter((item) => round(item.amount) === row.amount && days(item.date, row.date) <= NEAR && !taken.has(txnOf(item))).sort((a, b) => days(a.date, row.date) - days(b.date, row.date));
-      if (match) { row.txn = txnOf(match); taken.add(row.txn); }
+  await ctx.db.query(...auditEntry(ctx.user.id, 'text_set', ctx.params.id, { txn: `${entity}/${id}`, name: before.slice(0, 200), to: text.slice(0, 200) }));
+  return { entity, id, before: { text: before } };
+});
+
+/** Posts a deposit as the payment of an invoice, or takes that back. See post(). */
+async function payInvoice(ctx, form, id) {
+  if (form.entity !== 'Deposit' || !/^\d{1,20}$/.test(form.invoice || form.payment) || (form.invoice && !UUID.test(form.request))) throw new HttpError(400);
+  return withBooks(ctx, async ({ read, write, accounts: chart, currency }) => {
+    const [client] = await statesOf(ctx.db, ctx.params.id);
+    const isParkedOn = (account) => chart.some((entry) => entry.id === String(account) && isParked(entry));
+    const parked = chart.filter((entry) => isParked(entry) && !entry.inactive);
+    let money; let account = String(form.account || (parked.find((entry) => /unposted/i.test(entry.name)) || parked.find((entry) => /income/i.test(entry.name)) || parked[0])?.id); let payment = String(form.payment); let to;
+    const check = (found) => {
+      money = found;
+      if (client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed') refuse('The month of this transaction is closed. Open it again first.');
+    };
+    if (form.invoice) {
+      payment = await payWith({ read, write }, { deposit: id, invoice: form.invoice }, form.request, (found, invoice) => {
+        check(found);
+        account = found.Line?.length === 1 ? found.Line[0].DepositLineDetail?.AccountRef?.value : null;
+        if (!isParkedOn(account)) refuse('This deposit is posted already.');
+        if ((found.CurrencyRef?.value || currency) !== (invoice.CurrencyRef?.value || currency)) refuse('This invoice is in another currency.');
+        if (Number(found.TotalAmt) > Number(invoice.Balance)) refuse(`Only ${Number(invoice.Balance).toFixed(2)} of this invoice is open.`);
+        to = `Invoice ${invoice.DocNumber || invoice.Id}`;
+      });
+    } else {
+      if (!isParkedOn(account)) throw new HttpError(400);
+      if (!(await settledBy(ctx, `Deposit/${id}`)).size) refuse('This payment was entered in QuickBooks and can only be changed there.');
+      await unpayWith({ read, write }, { deposit: id, payment, account }, check);
     }
-    const id = crypto.randomUUID();
-    const found = rows.filter((row) => row.txn).length;
-    if (rows.length) await ctx.db.batch([
-      [`INSERT INTO portal.bank_lines (client_id, account_id, date, text, amount, key, import, txn, added_by)
-        SELECT $1, $2, r.date, r.text, r.amount, r.key, $3, r.txn, $4 FROM jsonb_to_recordset($5::jsonb) AS r (date date, text text, amount numeric, key text, txn text) ON CONFLICT DO NOTHING`,
-        [ctx.params.id, account.id, id, ctx.user.id, JSON.stringify(rows)]],
-      auditEntry(ctx.user.id, 'statement_imported', ctx.params.id, { account: account.name, lines: rows.length, from: dates[0], to: dates.at(-1) }),
+    await ctx.db.batch([
+      sorted(ctx.params.id, id, account, monthOf(money.TxnDate)),
+      ...(form.invoice ? [['DELETE FROM portal.txn_questions WHERE client_id = $1 AND txn = $2', [ctx.params.id, `Deposit/${id}`]]] : []),
+      auditEntry(ctx.user.id, 'category_set', ctx.params.id, { txn: `Deposit/${id}`, name: String(money.PrivateNote || money.Line?.[0]?.Description || 'Deposit').slice(0, 120), date: money.TxnDate, currency, ...(form.invoice ? { to } : { from: 'Invoice' }) }),
     ]);
-    return { import: id, added: rows.length - found, found, known: all.length - fresh.length, closed: fresh.length - rows.length, first: monthOf((rows.find((row) => !row.txn) || rows[0] || all[0]).date) };
+    return { entity: 'Deposit', id, total: Number(money.TotalAmt), expected: Number(money.TotalAmt), back: { payment, account } };
   });
-}
-
-/** Removes a line that is not to be posted (line), or everything of an import that was not posted yet (import). */
-export async function linesRemove(ctx) {
-  const form = await readJson(ctx.request);
-  if (!UUID.test(form.line || form.import)) throw new HttpError(400);
-  await ctx.db.query(...(form.line ? ['DELETE FROM portal.bank_lines WHERE client_id = $1 AND id = $2 AND txn IS NULL', [ctx.params.id, form.line]]
-    // Lines that were only recognised go too; those posted here stay
-    : [`DELETE FROM portal.bank_lines b WHERE b.client_id = $1 AND b.import = $2
-        AND NOT EXISTS (SELECT 1 FROM portal.audit_log a WHERE a.client_id = b.client_id AND a.action = 'entry_added' AND a.detail->>'txn' = b.txn)`, [ctx.params.id, form.import]]));
-  return { ok: true };
 }

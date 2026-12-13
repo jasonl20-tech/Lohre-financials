@@ -324,7 +324,7 @@ export const history = async ({ db, params }) => ({
        UNION ALL
        -- What is often done many times on one day is one line
        SELECT a.action, max(a.at), a.actor_id, CASE WHEN count(*) = 1 THEN min(a.detail->>'name') || coalesce(': ' || min(a.detail->>'to'), '') END, NULL, count(*)::int
-         FROM portal.audit_log a WHERE a.client_id = $1 AND a.action IN ('category_set', 'entry_added', 'entry_removed', 'document_sent') GROUP BY a.action, a.actor_id, a.at::date
+         FROM portal.audit_log a WHERE a.client_id = $1 AND a.action IN ('category_set', 'text_set', 'entry_added', 'entry_removed', 'document_sent') GROUP BY a.action, a.actor_id, a.at::date
        UNION ALL
        SELECT 'sign_in', max(a.at), a.actor_id, NULL, NULL, 1
          FROM portal.audit_log a JOIN portal.users p ON p.id = a.actor_id WHERE p.client_id = $1 AND a.action = 'sign_in' GROUP BY a.actor_id, a.at::date

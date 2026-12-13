@@ -52,9 +52,10 @@ export function linesIn(found, rateOf) {
 
 /**
  * Puts a whole transaction on other accounts. linesOf(transaction) returns the new lines, [{ account, tax, amount }] with
- * amounts without tax, and may refuse. vat: the tax is then worked out anew from the codes of the lines.
+ * amounts without tax, and may refuse. vat: the tax is then worked out anew from the codes of the lines. set: what else
+ * changes on the transaction, such as its number.
  */
-export const assign = (books, { entity, id, vat }, linesOf) => change(books, entity, id, (found) => {
+export const assign = (books, { entity, id, vat, set }, linesOf) => change(books, entity, id, (found) => {
   const lines = linesOf(found);
   const [first] = found.Line;
   const type = first.DetailType;
@@ -63,8 +64,47 @@ export const assign = (books, { entity, id, vat }, linesOf) => change(books, ent
     // The amounts of the old tax would contradict the new one
     return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined }) } };
   });
-  return { ...found, Line, ...(vat && { GlobalTaxCalculation: 'TaxExcluded', TxnTaxDetail: undefined }) };
+  return { ...found, ...set, Line, ...(vat && { GlobalTaxCalculation: 'TaxExcluded', TxnTaxDetail: undefined }) };
 });
+
+/** Gives a transaction another text, and nothing else. check(transaction) may refuse. */
+export const annotate = (books, { entity, id, text }, check) => change(books, entity, id, (found) => { check(found); return { ...found, PrivateNote: text || undefined }; });
+
+/**
+ * Takes a deposit as the payment of an invoice: the customer's payment is recorded and the deposit consists of it, so the
+ * deposit stays the line of the bank. deposit and invoice are numbers. Returns the number of the payment.
+ */
+export async function payWith(books, { deposit, invoice }, request, check) {
+  const { read, write } = books;
+  const [{ Deposit: money }, { Invoice: open }] = await Promise.all([read(`deposit/${deposit}`), read(`invoice/${invoice}`)]);
+  if (!money || !open) throw new IntuitError('missing', `Deposit ${deposit} or Invoice ${invoice} came back empty`);
+  check(money, open);
+  const text = money.PrivateNote || money.Line[0].Description;
+  // Without an account QuickBooks keeps the payment among those that are still to be deposited
+  const { Payment: paid } = await write('Payment', {
+    TxnDate: money.TxnDate, CustomerRef: ref(open.CustomerRef.value), TotalAmt: money.TotalAmt, ...(open.CurrencyRef && { CurrencyRef: ref(open.CurrencyRef.value) }), ...(text && { PrivateNote: text }),
+    Line: [{ Amount: money.TotalAmt, LinkedTxn: [{ TxnId: String(invoice), TxnType: 'Invoice' }] }],
+  }, { request });
+  try {
+    await change(books, 'Deposit', deposit, (found) => ({
+      ...found, ...(text && { PrivateNote: text }), TxnTaxDetail: undefined, Line: [{ Amount: money.TotalAmt, LinkedTxn: [{ TxnId: String(paid.Id), TxnType: 'Payment', TxnLineId: '0' }] }],
+    }));
+  } catch (error) {
+    await unrecord(books, 'Payment', paid.Id).catch((problem) => console.error(`payment ${paid.Id} is left over: ${problem.message}`));
+    throw error;
+  }
+  return String(paid.Id);
+}
+
+/** Takes payWith back: the deposit is on the account again, and the invoice is open. */
+export async function unpayWith(books, { deposit, payment, account }, check) {
+  await change(books, 'Deposit', deposit, (found) => {
+    check(found);
+    if (found.Line?.length !== 1 || found.Line[0].LinkedTxn?.[0]?.TxnId !== String(payment)) throw new IntuitError('stale', `Deposit ${deposit} does not consist of payment ${payment}`);
+    return { ...found, Line: [{ Amount: found.TotalAmt, ...(found.PrivateNote && { Description: found.PrivateNote }), DetailType: 'DepositLineDetail', DepositLineDetail: { AccountRef: ref(account) } }] };
+  });
+  await unrecord(books, 'Payment', payment);
+}
 
 /** Attaches a file to a transaction, or takes it off again. Returns the file as fileOf describes it. */
 export async function attach(books, file, { entity, id }, on = true) {
@@ -91,11 +131,11 @@ export function netOf(gross, rate) {
  * entry: { date, due, number, memo, currency (only with several currencies), account, to, name: { id }, lines, paid }
  *   account: where the money comes from or goes to, { id, type }; to: the other account of a transfer
  *   lines: [{ account, item, amount (without tax), text, tax (a VAT code), side ('debit' or 'credit'), name }]
- *   paid: what a payment is for, { id, amount }; back: an expense on a card that was given back
+ *   paid: what a payment is for, { id, amount }
  */
 const KINDS = {
   expense: (entry) => ['Purchase', {
-    PaymentType: entry.account.type === 'Credit Card' ? 'CreditCard' : 'Cash', AccountRef: ref(entry.account.id), ...(entry.back && { Credit: true }),
+    PaymentType: entry.account.type === 'Credit Card' ? 'CreditCard' : 'Cash', AccountRef: ref(entry.account.id),
     ...(entry.name && { EntityRef: { ...ref(entry.name.id), type: 'Vendor' } }), ...costs(entry),
   }],
   bill: (entry) => ['Bill', { VendorRef: ref(entry.name.id), ...(entry.due && { DueDate: entry.due }), ...costs(entry) }],
@@ -156,9 +196,9 @@ export async function unrecord({ read, write }, entity, id) {
   return found;
 }
 
-/** A new account in the chart of accounts. */
-export async function addAccount({ write }, { name, number, type }, request) {
-  const { Account: made } = await write('Account', { Name: name, AccountType: type, ...(number && { AcctNum: number }) }, { request });
+/** A new account in the chart of accounts. detail: its detail type. Without one QuickBooks takes the first that comes, such as "Travel" for any cost. */
+export async function addAccount({ write }, { name, number, type, detail }, request) {
+  const { Account: made } = await write('Account', { Name: name, AccountType: type, AccountSubType: detail, ...(number && { AcctNum: number }) }, { request });
   if (!made?.Id) throw new IntuitError('failed', 'Account was not returned');
   return { id: String(made.Id), number: made.AcctNum || null, name: made.FullyQualifiedName || made.Name, type: made.AccountType };
 }

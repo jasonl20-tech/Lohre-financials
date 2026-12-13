@@ -17,7 +17,10 @@ export const useCounts = () => useApi('/counts', { every: 30 }).data || {};
 
 const signOut = () => post('/logout').finally(() => window.location.replace('/login/'));
 
-/** Sidebar and page. The count of an entry is a number, or the name of one that the server keeps. */
+/**
+ * Sidebar and page. The count of an entry is a number, or the name of one that the server keeps. An entry can be a
+ * component of its own (View), and leave addresses to another one (except).
+ */
 function Frame({ nav, children }) {
   const { person } = useSession();
   const counts = useCounts();
@@ -29,12 +32,12 @@ function Frame({ nav, children }) {
       <aside className="side">
         <Link className="side-logo" to="/"><img src="/assets/logo-white.svg" alt="Lohre & Co. Financial Group" width="170" height="40" /></Link>
         <nav className="side-nav" aria-label="Main">
-          {nav.map((item) => (
-            <NavLink key={item.label} className="side-link" to={item.to} end={item.to === '/' || item.end}>
+          {nav.map(({ View, ...item }) => (View ? <View key={item.label} /> : (
+            <NavLink key={item.label} className="side-link" to={item.to} end={item.to === '/' || item.end} aria-current={item.except?.test(pathname) ? 'false' : 'page'}>
               <Icon name={item.icon} /><span>{item.label}</span>
               {numberOf(item) > 0 && <span className="side-count">{numberOf(item)}<span className="sr-only"> {item.unit || 'new'}</span></span>}
             </NavLink>
-          ))}
+          )))}
         </nav>
         <div className="side-foot">
           <div className="who">

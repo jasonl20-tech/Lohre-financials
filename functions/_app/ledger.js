@@ -185,7 +185,7 @@ async function nameSplits(read, accounts, items, from, to) {
  *        amount is positive when money came in and negative when it went out, whatever kind the account is of.
  * opening: { [account]: what stood on it before the first day }. Income and cost accounts have none.
  */
-export async function readLedger(read, { accounts, ids, from, to, multicurrency = false }) {
+export async function readLedger(read, { accounts, ids, from, to, multicurrency = false, splits = true }) {
   if (ids && !ids.length) return { items: [], opening: {} };
   const names = multicurrency ? HOME_AMOUNTS : AMOUNTS;
   const report = await read('reports/GeneralLedger', {
@@ -215,6 +215,7 @@ export async function readLedger(read, { accounts, ids, from, to, multicurrency 
           amount: (['Bank', 'Income', 'Other Income'].includes(kind) ? grown : -grown) || 0,
           account: account.name, account_id: account.id, category: text(split?.value, 100), category_id: text(split?.id, 40),
           reconciled: /^r/i.test(cell('is_cleared')?.value || ''),
+          cleared: /^[cr]/i.test(cell('is_cleared')?.value || ''), // came from the bank, or was matched with it
         });
       } else if (row.ColData && account.id) opening[account.id] = numberOf(cell(names.balance)); // the row "Beginning Balance"
       const head = row.Header?.ColData?.[0];
@@ -222,7 +223,7 @@ export async function readLedger(read, { accounts, ids, from, to, multicurrency 
     }
   };
   walk(report.Rows, {});
-  await nameSplits(read, accounts, items, from, to);
+  if (splits) await nameSplits(read, accounts, items, from, to);
   return { items: items.sort((a, b) => String(a.date).localeCompare(String(b.date))), opening };
 }
 
@@ -240,8 +241,45 @@ export async function readJournal(read, accounts, from, to, multicurrency) {
   return [...found.values()];
 }
 
-// The accounts on which QuickBooks and its users park what nobody has assigned yet
-const UNSORTED = /^(uncategori[sz]ed (income|expenses?|assets?)|ask my accountant)$/i;
+const SALES = ['Invoice', 'SalesReceipt', 'CreditMemo', 'RefundReceipt', 'Deposit'];
+/**
+ * The transactions between two days as a primanota: one record for each contra account, so a transaction over three
+ * accounts makes two of them. amount: positive where the account is debited, with the VAT in it as with a tax key in
+ * DATEV; tax: the VAT code it was worked out with. Where no rate fits, the VAT makes a record of its own.
+ */
+export async function readPrimanota(read, accounts, from, to, { taxes, multicurrency }) {
+  const { items } = await readLedger(read, { accounts, ids: null, from, to, multicurrency, splits: false });
+  const known = new Map(accounts.map((account) => [account.id, account]));
+  const rankOf = (item) => { const at = [['Bank', 'Credit Card'], ['Accounts Receivable'], ['Accounts Payable']].findIndex((types) => types.includes(known.get(item.account_id)?.type)); return at < 0 ? 3 : at; };
+  const debit = (item) => round(item.debit - item.credit);
+  const isTax = (item) => known.get(item.account_id)?.tax;
+  const sum = (list) => round(list.reduce((total, item) => total + debit(item), 0));
+  const transactions = new Map();
+  for (const item of items.filter(debit)) { const txn = `${item.entity || item.type}/${item.id}`; transactions.set(txn, [...(transactions.get(txn) || []), item]); }
+  return [...transactions.values()].flatMap((lines) => {
+    // Of two bank accounts it is the one the money left, otherwise the one with the largest amount
+    const left = (item) => Number(!rankOf(item) && debit(item) < 0);
+    const [own] = [...lines].sort((a, b) => rankOf(a) - rankOf(b) || left(b) - left(a) || Math.abs(debit(b)) - Math.abs(debit(a)));
+    const elsewhere = lines.filter((item) => item.account_id !== own.account_id);
+    let others = elsewhere.length ? elsewhere : lines.filter((item) => item !== own);
+    const nets = others.filter((item) => !isTax(item));
+    const [net, tax] = [sum(nets), sum(others.filter(isTax))];
+    const rateOf = (code) => code[SALES.includes(own.entity) ? 'sales' : 'purchases'];
+    const code = net && tax ? taxes.find((entry) => rateOf(entry) && Math.abs((net * rateOf(entry)) / 100 - tax) <= 0.02) : null;
+    if (code) {
+      let rest = round(net + tax);
+      others = nets.map((item, index) => { const gross = index === nets.length - 1 ? rest : round(debit(item) * (1 + rateOf(code) / 100)); rest = round(rest - gross); return { ...item, debit: gross, credit: 0 }; });
+    }
+    return others.map((item) => ({
+      id: own.id, type: own.type, entity: own.entity, date: own.date, number: own.number, name: own.name || item.name, memo: item.memo || own.memo, amount: -debit(item),
+      account: own.account, account_id: own.account_id, contra: item.account, contra_id: item.account_id, tax: code?.id || null,
+    }));
+  });
+}
+
+// The accounts on which QuickBooks and its users park what nobody has assigned yet. "Unposted" is ours: bank rules in
+// QuickBooks put new bank lines there (see Feed.jsx)
+const UNSORTED = /^(uncategori[sz]ed (income|expenses?|assets?)|ask my accountant|unposted)$/i;
 export const isParked = (account) => UNSORTED.test(account.name.split(':').at(-1));
 
 /** Transactions between two days that still need a category, the latest first, with how many there are in each month. */
@@ -318,6 +356,7 @@ export async function readTrade(read, accounts, side, from, to) {
   };
 }
 
+const KEPT_TAX = ['SalesTaxPayable', 'GlobalTaxPayable', 'GlobalTaxSuspense'];
 /**
  * accounts: the chart of accounts. inactive: no longer used; currency: only when it is not that of the company.
  * balances: what is in the bank, what customers owe, what is owed to suppliers and on cards.
@@ -334,6 +373,7 @@ export async function readBooks(read, today, company, since) {
   const isForeign = (account) => Boolean(company.currency && account.CurrencyRef?.value && account.CurrencyRef.value !== company.currency);
   const accounts = chart.map((account) => ({
     id: String(account.Id), number: text(account.AcctNum, 20), name: text(account.FullyQualifiedName || account.Name, 200) || '', type: account.AccountType,
+    ...(KEPT_TAX.includes(account.AccountSubType) && { tax: true }), // QuickBooks posts to it by itself and lets nobody else
     ...(account.Active === false && { inactive: true }), ...(isForeign(account) && { currency: account.CurrencyRef.value }),
   }));
   const balances = { bank: 0, cards: 0, receivables: 0, payables: 0, accounts: [], foreign: false };
@@ -495,11 +535,13 @@ export async function readTax(read, accounts, from, to, vat) {
 
 // ---------- Reports ----------
 /** What stood on an account at the end of a day. */
-export async function readBalance(read, accountId, day) {
+export const readBalance = async (read, accountId, day) => (await readBalances(read, day))[accountId] || 0;
+/** What stood on all accounts of the balance sheet, { [account]: amount }, as QuickBooks shows them: debts are positive. */
+export async function readBalances(read, day) {
   const values = {};
   const walk = (rows) => { for (const row of rows?.Row || []) { for (const cells of [row.Header?.ColData, row.ColData]) if (cells?.[0]?.id) values[cells[0].id] = numberOf(cells.at(-1)); walk(row.Rows); } };
   walk((await read('reports/BalanceSheet', { start_date: day, end_date: day })).Rows);
-  return values[accountId] || 0;
+  return values;
 }
 
 /** A report as a plain table: { columns, rows: [{ kind: 'head' | 'line' | 'total', level, id, cells }] }. id: the account, customer or supplier of the row. */

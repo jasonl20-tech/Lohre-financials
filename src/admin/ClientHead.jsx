@@ -1,4 +1,4 @@
-// The bar at the top of a client's pages and of its accounting: who it is, the ways into its books, and the sections.
+// The bar at the top of a client's pages: who it is, the ways into its books, and the sections.
 import { Link } from 'react-router';
 import { brief } from '../shared/format.js';
 import { Avatar, Icon, Tabs } from '../shared/ui.jsx';
@@ -12,8 +12,8 @@ export function IconButton({ icon, label, to, href, ...button }) {
   return <button className="icon-btn" type="button" {...button}>{inner}</button>;
 }
 
-/** area: what the pages below are about, beside the name. books: from useBooks. before: what stands left of the icons; children: more icons. */
-export default function ClientHead({ client, area, back, books, before, tabs, children }) {
+/** books: from useBooks. children: more icons. */
+export default function ClientHead({ client, back, books, tabs, children }) {
   const connection = books.data?.connection;
   const company = inQuickBooks(connection, 'homepage');
   return (
@@ -21,8 +21,7 @@ export default function ClientHead({ client, area, back, books, before, tabs, ch
       <div className="client-top">
         <Link className="client-back" to={back.to} aria-label={back.label} title={back.label}><Icon name="back" /></Link>
         {client.picture ? <img className="avatar avatar-picture" src={`/api/clients/${client.id}/picture?v=${client.picture}`} alt="" /> : <Avatar name={client.name} />}
-        <h1>{client.name}{area && <span>{area}</span>}</h1>
-        {before}
+        <h1>{client.name}</h1>
         <div className="client-actions">
           {connection && <IconButton icon="sync" disabled={books.reading || connection.status !== 'connected'} onClick={books.readAll}
             label={books.reading || !connection.synced_at ? 'Reading from QuickBooks…' : `Sync now, last ${brief(connection.synced_at)}`} />}

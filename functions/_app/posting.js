@@ -28,11 +28,9 @@ const isDate = (value) => /^20\d\d-\d\d-\d\d$/.test(value) && !Number.isNaN(Date
  * Records a new entry. form: { request, kind, date, due, number, memo, account, to, name: { id } or { new }, lines, target,
  * amount, document }. request is made by the page when the form opens: the same entry can be sent twice without being
  * recorded twice. Amounts contain the VAT, and each line says which code applies. document is attached to the entry.
- * back: an expense that came back on a card.
  */
-export const entryAdd = async (ctx) => enter(ctx, await readJson(ctx.request));
-
-export async function enter(ctx, form) {
+export async function entryAdd(ctx) {
+  const form = await readJson(ctx.request);
   const { kind } = form;
   if (!ENTRY_KINDS.includes(kind) || !UUID.test(form.request)) throw new HttpError(400);
   if (!isDate(form.date) || form.date > shiftMonth(monthOf(today()), 12)) refuse('Please check the date.');
@@ -59,7 +57,6 @@ export async function enter(ctx, form) {
     // Everything is checked before anything is sent
     const entry = { date: form.date, due: form.due || null, number: line(form.number).slice(0, 21) || null, memo: line(form.memo).slice(0, 1000) || null };
     if (['expense', 'deposit', 'transfer', 'received', 'paid'].includes(kind)) entry.account = accountOf(form.account, isMoney, 'Please choose the bank or card account.');
-    if (kind === 'expense') entry.back = form.back === true && entry.account.type === 'Credit Card';
     if (kind === 'transfer') {
       entry.to = accountOf(form.to, isMoney, 'Please choose the account the money went to.');
       if (entry.to.id === entry.account.id) refuse('Please choose two different accounts.');
@@ -122,21 +119,28 @@ export async function enter(ctx, form) {
 }
 
 // The kinds of accounts that can be added here. QuickBooks makes those of customers and suppliers itself.
-const ACCOUNT_TYPES = ['Bank', 'Credit Card', 'Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense', 'Other Current Asset', 'Fixed Asset', 'Other Asset', 'Other Current Liability', 'Long Term Liability', 'Equity'];
+// Each kind with its detail type in QuickBooks: the plain one, or for a fixed asset what it is
+const ACCOUNT_TYPES = {
+  Bank: 'Checking', 'Credit Card': 'CreditCard', Income: 'ServiceFeeIncome', 'Other Income': 'OtherMiscellaneousIncome', 'Cost of Goods Sold': 'OtherCostsOfServiceCos', Expense: 'OtherMiscellaneousServiceCost',
+  'Other Expense': 'OtherMiscellaneousExpense', 'Other Current Asset': 'OtherCurrentAssets', 'Fixed Asset': 'OtherFixedAssets', 'Other Asset': 'OtherLongTermAssets', 'Other Current Liability': 'OtherCurrentLiabilities',
+  'Long Term Liability': 'OtherLongTermLiabilities', Equity: 'OwnersEquity',
+};
+const FIXED_ASSETS = ['Vehicles', 'MachineryAndEquipment', 'FurnitureAndFixtures', 'FixedAssetComputers', 'Buildings', 'LeaseholdImprovements', 'Land', 'IntangibleAssets'];
 
-/** Adds an account to the chart of accounts in QuickBooks. form: { request, name, number, type }. */
+/** Adds an account to the chart of accounts in QuickBooks. form: { request, name, number, type }, for a fixed asset with what it is: 'Fixed Asset/Vehicles'. */
 export async function accountAdd(ctx) {
   const form = await readJson(ctx.request);
   const name = line(form.name);
   const number = line(form.number);
-  if (!UUID.test(form.request) || !ACCOUNT_TYPES.includes(form.type)) throw new HttpError(400);
+  const [type, asset] = String(form.type).split('/');
+  if (!UUID.test(form.request) || !Object.hasOwn(ACCOUNT_TYPES, type) || (asset && (type !== 'Fixed Asset' || !FIXED_ASSETS.includes(asset)))) throw new HttpError(400);
   if (!name) refuse('Please enter a name.');
   if (name.length > 100 || /[":]/.test(name)) refuse('The name can have up to 100 characters, without colons and quotation marks.');
   if (number && !/^[\w.-]{1,7}$/.test(number)) refuse('The number can have up to 7 digits.');
   return withBooks(ctx, async ({ write, accounts }) => {
     if (accounts.some((account) => account.name.toLowerCase() === name.toLowerCase())) refuse('There is already an account with this name.');
-    if (number && accounts.some((account) => account.number === number)) refuse('There is already an account with this number.');
-    const made = await addAccount({ write }, { name, number, type: form.type }, form.request);
+    if (number && accounts.some((account) => account.number === number && !account.inactive)) refuse('There is already an account with this number.');
+    const made = await addAccount({ write }, { name, number, type, detail: asset || ACCOUNT_TYPES[type] }, form.request);
     await ctx.db.batch([
       // It can be used at once, before QuickBooks is read again
       ['UPDATE portal.qbo_connections SET accounts = accounts || $2::jsonb, changed_at = now() WHERE client_id = $1 AND NOT accounts @> $3::jsonb', [ctx.params.id, JSON.stringify([made]), JSON.stringify([{ id: made.id }])]],
@@ -160,8 +164,6 @@ export async function entryUndo(ctx) {
     await unrecord({ read, write }, entity, form.id);
     await ctx.db.batch([
       ['UPDATE portal.qbo_connections SET changed_at = now() WHERE client_id = $1', [ctx.params.id]],
-      // A line of a bank statement waits again
-      ['UPDATE portal.bank_lines SET txn = NULL WHERE client_id = $1 AND txn = $2', [ctx.params.id, txn]],
       auditEntry(ctx.user.id, 'entry_removed', ctx.params.id, { txn, name: added.detail.name, date: added.detail.date }),
     ]);
     return { ok: true };

@@ -211,7 +211,7 @@ export function sampleBooks(ledger, store) {
   // ---------- Lists ----------
   const rateRef = (tax) => ({ TaxRateDetail: [{ TaxRateRef: { value: tax.Id } }] });
   const LISTS = {
-    Account: () => ledger.accounts.map((account) => ({ ...account, CurrentBalance: moved(account, START, END) * (['Credit Card', 'Accounts Payable'].includes(account.AccountType) ? -1 : 1) })),
+    Account: () => ledger.accounts.map((account) => ({ ...account, ...(account.Id === ledger.taxAccount && { AccountSubType: 'GlobalTaxPayable' }), CurrentBalance: moved(account, START, END) * (['Credit Card', 'Accounts Payable'].includes(account.AccountType) ? -1 : 1) })),
     Vendor: () => ledger.vendors, Customer: () => ledger.customers, Item: () => ledger.items, Attachable: () => ledger.files,
     TaxCode: () => ledger.taxes.map((tax) => ({ Id: tax.Id, Name: tax.Name, PurchaseTaxRateList: rateRef(tax), SalesTaxRateList: rateRef(tax) })),
     TaxRate: () => ledger.taxes.map((tax) => ({ Id: tax.Id, Name: tax.Name, RateValue: tax.rate })),
@@ -251,6 +251,16 @@ export function sampleBooks(ledger, store) {
       ...(object.VendorRef && { VendorRef: name(object.VendorRef, ledger.vendors) }), ...(object.CustomerRef && { CustomerRef: name(object.CustomerRef, ledger.customers) }), ...(object.EntityRef && { EntityRef: name(object.EntityRef, ledger.vendors) }),
     };
   }
+  /** A payment without an account waits among those to be deposited; a deposit can consist of such payments. */
+  function deposited(kind, object) {
+    if (kind === 'Payment' && !object.DepositToAccountRef) {
+      let waiting = ledger.accounts.find((account) => account.Name === 'Undeposited Funds');
+      if (!waiting) ledger.accounts.push(waiting = { Id: nextId(), Name: 'Undeposited Funds', FullyQualifiedName: 'Undeposited Funds', AccountType: 'Other Current Asset', Active: true, SyncToken: '0' });
+      return { ...object, DepositToAccountRef: { value: waiting.Id } };
+    }
+    if (kind !== 'Deposit') return object;
+    return { ...object, Line: object.Line.map((line) => (line.LinkedTxn?.length ? { Id: '1', ...line, DetailType: 'DepositLineDetail', DepositLineDetail: { AccountRef: ledger.entries.find((entry) => entry.Id === line.LinkedTxn[0].TxnId).DepositToAccountRef } } : line)) };
+  }
   /** A payment lowers what is open; deleting it brings that back. */
   const settle = (entry, sign) => { if (['Payment', 'BillPayment'].includes(entry.kind)) for (const line of entry.Line || []) { const open = invoiceOf(line); if (open) open.Balance = round(open.Balance + sign * Number(line.Amount)); } };
 
@@ -268,7 +278,8 @@ export function sampleBooks(ledger, store) {
       const entry = ledger.entries.find((item) => item.Id === second && item.kind.toLowerCase() === first);
       return entry ? { [entry.kind]: entry } : {};
     },
-    async write(entity, object, { request, operation } = {}) {
+    async write(entity, given, { request, operation } = {}) {
+      const object = operation ? given : deposited(entity, given);
       const list = listOf(entity);
       const isEntry = list === ledger.entries;
       const done = request && ledger.requests?.[request];

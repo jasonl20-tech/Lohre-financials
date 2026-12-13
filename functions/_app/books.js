@@ -82,8 +82,7 @@ export function todosOf(client, months, now = today()) {
 const STATE = `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.services, c.monthly_fee, c.account_manager_id, c.is_firm,
     c.books_from, c.books_due_day, c.email, c.year_end, c.client_since, (c.archived_at IS NOT NULL) AS archived, m.name AS manager,
     q.status AS quickbooks, q.environment, q.synced_at, q.sync_error, q.company->>'currency' AS currency, q.company->>'closed_through' AS closed_through,
-    -- What waits to be posted: transactions without a category, and lines of bank statements
-    coalesce((q.work->'unsorted'->>'count')::int, 0) + (SELECT count(*) FROM portal.bank_lines b WHERE b.client_id = c.id AND b.txn IS NULL)::int AS unsorted,
+    coalesce((q.work->'unsorted'->>'count')::int, 0) AS unsorted, -- bank lines that wait to be posted
     -- Files that belong to no transaction yet
     (SELECT count(*) FROM portal.documents d WHERE d.client_id = c.id AND d.settled_at IS NULL AND d.entries = '[]')::int AS documents,
     (SELECT count(*) FROM portal.users u WHERE u.client_id = c.id AND u.status = 'active')::int AS people_count,

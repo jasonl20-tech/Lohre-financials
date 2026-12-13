@@ -8,9 +8,8 @@ import Upload, { DOCUMENTS } from '../../shared/Upload.jsx';
 import { Card, Empty, Icon, Notice } from '../../shared/ui.jsx';
 import { lastMonths } from '../work.jsx';
 import { ENTRY_KINDS, EntryForm } from './Entry.jsx';
+import { Preview, fitOf, isWaiting as isOpen } from './Files.jsx';
 import { AccountOptions, KINDS, Picks, Reading, Screen, Search, Txn, accountName, fileAt, titleOf, txnOf, useClient } from './parts.jsx';
-
-const isOpen = (file) => !file.settled_at && !file.entries.length;
 
 export default function Documents({ item }) {
   return /^\d+$/.test(item) ? <Document key={item} number={item} /> : <Lists show={item === 'all'} />;
@@ -134,16 +133,6 @@ function Document({ number }) {
   );
 }
 
-const PREVIEWS = { 'application/pdf': 'pdf', 'image/png': 'image', 'image/jpeg': 'image', 'image/jpg': 'image', 'image/gif': 'image' };
-export function Preview({ file }) {
-  const { path } = useClient();
-  const address = fileAt(path, file.id);
-  const kind = PREVIEWS[file.type];
-  if (kind === 'pdf') return <iframe className="preview" src={`${address}#navpanes=0&view=FitH`} title={file.name} />;
-  if (kind === 'image') return <a className="preview" href={address} target="_blank" rel="noreferrer"><img src={address} alt={file.name} /></a>;
-  return <div className="preview preview-none"><p>This kind of file has no preview.</p><a className="btn btn-line" href={address}>Download</a></div>;
-}
-
 /** What became of a document. */
 function Done({ file, reopen }) {
   const { path, tell } = useClient();
@@ -170,17 +159,6 @@ function Belongs({ entry, off, busy }) {
       <button className="btn-text btn-text-quiet" type="button" disabled={busy} onClick={off}>Take off</button>
     </li>
   );
-}
-
-/** How well a transaction fits a document, judged by the name, the number and the amount in the name of the file. */
-function fitOf(file, item) {
-  const words = `${file.name} ${file.note || ''}`.toLowerCase();
-  const amount = Math.abs(item.amount);
-  let fit = 0;
-  for (const word of titleOf(item).toLowerCase().split(/[^\p{L}\d]+/u)) if (word.length > 2 && words.includes(word)) fit += 2;
-  if (item.number && words.includes(item.number.toLowerCase())) fit += 3;
-  if (amount && (words.includes(amount.toFixed(2)) || words.includes(amount.toFixed(2).replace('.', ',')))) fit += 3;
-  return fit;
 }
 
 /** Finds the transaction a document belongs to, among those of a month. */

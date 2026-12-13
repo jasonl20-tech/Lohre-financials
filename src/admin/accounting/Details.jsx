@@ -2,11 +2,12 @@
 // with txn=Purchase/145 in the address.
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { onSubmit, post, upload, useAction, useApi } from '../../shared/api.js';
+import { onSubmit, post, useAction, useApi } from '../../shared/api.js';
 import { brief, dateText, dayText, exact, figure, joined } from '../../shared/format.js';
 import { Icon, Notice } from '../../shared/ui.jsx';
 import { ToQuickBooks } from '../work.jsx';
-import { CategoryForm, KINDS, accountName, fileAt, isCategory, titleOf, useClient, useMove } from './parts.jsx';
+import Files from './Files.jsx';
+import { CategoryForm, KINDS, accountName, isCategory, titleOf, useClient, useMove } from './parts.jsx';
 
 // Where QuickBooks itself shows a transaction of each kind
 const PLACES = {
@@ -19,12 +20,13 @@ export default function Details({ txn, children }) {
   const { path, connection } = useClient();
   const [, setSearch] = useSearchParams();
   const dialog = useRef(null);
+  const [files, setFiles] = useState(false);
   const [entity, id] = txn.split('/');
   const { data, error } = useApi(`${path}/entry?entity=${encodeURIComponent(entity)}&id=${encodeURIComponent(id)}`);
   useEffect(() => { dialog.current.showModal(); }, []);
   const close = () => setSearch((now) => { now.delete('txn'); return now; }, { replace: true });
   return (
-    <dialog className="drawer" ref={dialog} aria-label="Transaction" onClose={close} onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>
+    <dialog className="drawer" ref={dialog} aria-label="Transaction" onClose={(event) => event.target === dialog.current && close()} onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>
       <div className="drawer-inner">
         <button className="drawer-close" type="button" aria-label="Close" onClick={() => dialog.current.close()}><Icon name="close" /></button>
         {!data ? (error ? <Notice>{error.message}</Notice> : <p className="sub">Reading from QuickBooks…</p>) : (
@@ -37,7 +39,11 @@ export default function Details({ txn, children }) {
               {data.memo && data.name && <p>{data.memo}</p>}
             </header>
             <Sides entry={data} />
-            <Files entry={data} />
+            <section>
+              <h3>Documents</h3>
+              <button className="btn-text" type="button" onClick={() => setFiles(true)}>{data.files.length ? data.files.map((file) => file.name).join(', ') : 'Attach a document'}</button>
+              {files && <Files item={{ ...data, amount: data.total }} price={exact(data.total, data.currency)} files={data.files} close={() => setFiles(false)} />}
+            </section>
             <Question entry={data} />
             <ToQuickBooks connection={connection} path={data.check ? 'check' : PLACES[data.entity]} query={{ txnId: data.id }} className="btn btn-line">Open in QuickBooks</ToQuickBooks>
           </>
@@ -74,45 +80,6 @@ function Sides({ entry }) {
       </tbody>
       {entry.closed && <tfoot><tr><th scope="row" colSpan={3} className="row-meta">This month is closed. Open it again to change something.</th></tr></tfoot>}
     </table>
-  );
-}
-
-/** The files of the transaction, and adding one: from those the client sent, or from this computer. */
-function Files({ entry }) {
-  const { path, tell } = useClient();
-  const [adding, setAdding] = useState(false);
-  const waiting = useApi(`${path}/documents`, { enabled: adding }).data?.documents.filter((file) => !file.settled_at && !file.entries.length) || [];
-  const put = (document, off) => post(`${path}/documents/attach`, { document, entity: entry.entity, id: entry.id, off });
-  const add = useAction(async (document, name) => { await put(document); setAdding(false); tell(`${name} is attached to ${titleOf(entry)}.`, () => put(document, true)); });
-  const send = useAction(async (file) => { const { id } = await upload(`${path}/documents`, file, { kind: 'bill' }); await put(id); setAdding(false); });
-  const drop = useAction(async (file) => { await put(file.id, true); tell(`${file.name} was taken off ${titleOf(entry)}.`, () => put(file.id)); });
-  const problem = add.error || send.error || drop.error;
-  const busy = add.busy || send.busy || drop.busy;
-  return (
-    <section>
-      <h3>Documents</h3>
-      {entry.files.length > 0 && (
-        <ul className="rows">
-          {entry.files.map((file) => (
-            <li className="row row-small" key={file.id}>
-              <Icon name="file" /><span className="row-main"><a href={fileAt(path, file.id)} target="_blank" rel="noreferrer">{file.name}</a></span>
-              <button className="btn-text btn-text-quiet" type="button" disabled={busy} onClick={() => drop.run(file)}>Take off</button>
-            </li>
-          ))}
-        </ul>
-      )}
-      {adding ? (
-        <div className="attach">
-          {waiting.length > 0 && (
-            <select className="input" aria-label="A document that was sent" disabled={busy} value="" onChange={(event) => add.run(event.target.value, waiting.find((file) => file.id === event.target.value).name)}>
-              <option value="">Choose one that was sent</option>{waiting.map((file) => <option key={file.id} value={file.id}>{file.name}</option>)}
-            </select>
-          )}
-          <label className={`btn btn-line${busy ? ' is-busy' : ''}`}>{send.busy ? 'Sending…' : 'From this computer'}<input className="sr-only" type="file" disabled={busy} onChange={(event) => event.target.files[0] && send.run(event.target.files[0])} /></label>
-        </div>
-      ) : <button className="btn-text" type="button" onClick={() => setAdding(true)}>Attach a document</button>}
-      {problem && <Notice inline>{problem}</Notice>}
-    </section>
   );
 }
 

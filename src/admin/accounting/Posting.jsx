@@ -1,235 +1,309 @@
-// Posting the bank: one line after the other gets its contra account and, with VAT, its code. Posted is posted: it
-// stands in QuickBooks at once and moves down to the posted ones, where it can still be corrected until the month is closed.
+// Posting, as in DATEV: the lines of all bank, cash and card accounts in one list, and the posting line fixed at the
+// bottom of the screen. The line that is chosen above stands in it. Posted is posted: it is in QuickBooks at once, turns
+// green, and can still be changed until the month is closed.
 import { useQueryClient } from '@tanstack/react-query';
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
-import { post, useAction, useApi } from '../../shared/api.js';
-import { CURRENCIES, dayText, exact, joined, money, monthLabel, plural } from '../../shared/format.js';
+import { onSubmit, post, useAction, useApi } from '../../shared/api.js';
+import { CURRENCIES, brief, dayText, exact, figure, joined, money, monthLabel, plural } from '../../shared/format.js';
 import { ConfirmButton, Empty, Icon, Notice } from '../../shared/ui.jsx';
-import { lastDay } from '../work.jsx';
+import { ToQuickBooks, lastDay } from '../work.jsx';
 import AccountField, { optionsOf } from './AccountField.jsx';
-import Import from './Import.jsx';
-import { Clips, KINDS, Reading, Screen, Search, Sheeted, Txn, accountName, byNumber, isCategory, isMoney, titleOf, txnOf, useClient } from './parts.jsx';
+import Feed, { unpostedIn } from './Feed.jsx';
+import Files from './Files.jsx';
+import { cents, choicesFor, isCustomer, keyOf, numbered, placeOf, shownText, CUSTOMER } from './lines.js';
+import { KINDS, MonthPicker, Reading, Screen, Search, TYPES, accountName, isCategory, titleOf, txnOf, useClient, useMonth } from './parts.jsx';
+import AccountSheet, { ALL, AccountPicker, lineOf, sheetsOf, yearLabel, yearOf } from './Ledger.jsx';
+import Primanota, { rowsOf } from './Primanota.jsx';
 
-const PAGE = 100; // rows shown at once
-const keyOf = (item) => item.line || txnOf(item);
-const cents = (value) => Math.round(value * 100) / 100;
+const PAGE = 500; // rows shown at once
 const amountIn = (text) => cents(Number(String(text).replace(/[,\s]/g, '')) || 0);
 
-/** Where something waits to be posted: [{ account, month, count }]. */
-export const waitingOf = ({ connection, waiting }) => [
-  ...(connection?.work?.unsorted?.items || []).map((item) => ({ account: item.category_id, month: `${item.date?.slice(0, 7)}-01`, count: 1 })),
-  ...waiting.map((item) => ({ account: item.account_id, month: item.month, count: item.count })),
-];
+/** The month of every line that waits to be posted. */
+export const waitingOf = ({ connection }) => (connection?.work?.unsorted?.items || []).map((item) => `${item.date?.slice(0, 7)}-01`);
 
 export default function Posting() {
-  const { path, month, connection, client, waiting } = useClient();
-  const [search, setSearch] = useSearchParams();
-  const open = waitingOf({ connection, waiting });
-  const own = connection.balances?.accounts || [];
-  const countIn = (account, wanted) => open.filter((entry) => entry.account === account && (!wanted || entry.month === wanted)).reduce((sum, entry) => sum + entry.count, 0);
-  const [first] = useState(() => (own.find((account) => countIn(account.id, month)) || own.find((account) => countIn(account.id)) || own[0])?.id);
-  const asked = search.get('account');
-  const account = own.some((entry) => entry.id === asked) ? asked : first;
-  const [importing, setImporting] = useState(false);
-  const address = `${path}/bank?account=${account}&month=${month}`;
-  const query = useApi(address, { enabled: Boolean(account) });
-  const choose = (change) => setSearch((now) => { for (const [key, value] of Object.entries(change)) now.set(key, value); return now; });
-  if (!account) return <Screen title="Posting"><Empty>There is no bank or card account in QuickBooks yet.</Empty></Screen>;
-
-  const data = query.data?.account.id === account ? query.data : null;
-  const closed = client.months.find((entry) => entry.month === month)?.state === 'closed';
-  const elsewhere = [...new Set(open.filter((entry) => entry.account === account && entry.month !== month).map((entry) => entry.month))].sort();
+  const { path, month, connection, client } = useClient();
+  const address = `${path}/bank?month=${month}`;
+  const isThere = connection.balances?.accounts?.length > 0;
+  const query = useApi(address, { enabled: isThere });
+  const [view, setView] = useState({ by: localStorage.getItem('posting') === 'primanota' ? 'primanota' : 'bank', only: '', span: 'month', txn: null }); // only: the account that is shown; span: 'month' or 'year'; txn: what is to be chosen first
+  const closed = client.archived || client.months.find((entry) => entry.month === month)?.state === 'closed';
+  if (!isThere) return <Screen title="Transactions"><Empty>There is no bank or card account in QuickBooks yet.</Empty></Screen>;
+  // The list itself is newer than our copy of what waits
+  const waiting = waitingOf({ connection }).filter((entry) => !query.data || entry !== month).concat((query.data?.items || []).filter((item) => item.open).map(() => month));
   return (
-    <Screen title={`Posting ${monthLabel(month)}`}>
-      <div className="client-bar">
-        {own.length > 4 ? (
-          <select className="input input-short" aria-label="Account" value={account} onChange={(event) => choose({ account: event.target.value })}>{own.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}{countIn(entry.id) > 0 && ` (${countIn(entry.id)})`}</option>)}</select>
-        ) : (
-          <div className="picks" role="group" aria-label="Account">{own.map((entry) => <button key={entry.id} type="button" aria-pressed={entry.id === account} onClick={() => choose({ account: entry.id })}>{entry.name}{countIn(entry.id) > 0 && ` ${countIn(entry.id)}`}</button>)}</div>
-        )}
-        {data && <span className="row-meta">Balance on {dayText(lastDay(month))}: {exact(data.closing, data.currency)}</span>}
-        {data && !client.archived && <button className="btn btn-line client-bar-end" type="button" onClick={() => setImporting(!importing)}><Icon name="plus" />Import bank statement</button>}
+    <Screen title={`Transactions ${monthLabel(month)}`}>
+      <h1 className="sr-only">Transactions of {client.name}, {monthLabel(month)}</h1>
+      <div className="post-page">
+        {query.data ? <Lines key={address} address={address} data={query.data} closed={closed} view={view} setView={setView}><MonthPicker waiting={waiting} /></Lines>
+          : <><div className="client-bar"><MonthPicker waiting={waiting} /></div><Reading query={query} /></>}
       </div>
-      {importing && data && <Import key={account} account={data.account} currency={data.currency} close={() => setImporting(false)} onDone={({ first: start }) => { setImporting(false); choose({ month: start.slice(0, 7), account }); }} />}
-      {!data ? <Reading query={query} /> : (
-        <>
-          <Open key={`open ${address}`} address={address} data={data} closed={closed} elsewhere={elsewhere.map((entry) => [entry, countIn(account, entry)])} choose={choose} />
-          <Posted key={`posted ${address}`} data={data} closed={closed} />
-          <Closing left={open.filter((entry) => entry.month === month).reduce((sum, entry) => sum + entry.count, 0)} />
-        </>
-      )}
     </Screen>
   );
 }
 
-// ---------- To post ----------
-/** What can be chosen for a line, what is proposed, and on which side of the VAT it lies. */
-function choicesFor(item, { account, accounts, taxes, usual, invoices, bills, currency }) {
-  const total = Math.abs(item.amount);
-  const usable = accounts.filter((entry) => !entry.inactive && (isCategory(entry) || (item.line && isMoney(entry) && entry.id !== account.id))).sort(byNumber);
-  const [kind, name, list] = item.amount < 0 ? ['bill', 'Bill', bills] : ['invoice', 'Invoice', invoices];
-  // A line of a statement can pay an invoice or a bill; a transaction that is in QuickBooks already stays what it is
-  const unpaid = item.line && !(item.amount > 0 && account.type === 'Credit Card') ? list.filter((entry) => entry.amount >= total).sort((a, b) => (b.amount === total) - (a.amount === total)) : [];
-  const words = (item.memo || '').toLowerCase();
-  const same = unpaid.filter((entry) => entry.amount === total);
-  const fits = same.find((entry) => (entry.number && words.includes(entry.number.toLowerCase())) || (entry.name && words.includes(entry.name.toLowerCase()))) || (same.length === 1 && !item.suggestion && same[0]);
-  const side = (item.entity ? item.entity === 'Deposit' : item.amount > 0 && account.type !== 'Credit Card') ? 'sales' : 'purchases';
+// ---------- The list ----------
+/** Sends one line. parts: [{ account, tax, amount, invoice }]; number: that of the document, text: our own, both only where they were changed. Returns what to say, how to take it back, and what the line is now. */
+async function send(path, item, parts, { accounts, currency }, { number, text } = {}) {
+  // A payment is taken off its invoice first. The line is open again until it is posted anew.
+  if (item.paid) await post(`${path}/bank`, { entity: item.entity, id: item.id, payment: item.paid.payment });
+  const now = { open: false, postable: true, paid: null, twin: null, suggestion: null, tax: parts[0].tax, ...(number !== undefined && { number }), ...(text !== undefined && { memo: text || item.bank || null }) };
+  const { invoice, ...first } = parts[0];
+  if (isCustomer(first.account)) {
+    const noted = text !== undefined && await post(`${path}/bank`, { entity: item.entity, id: item.id, text });
+    const { back } = await post(`${path}/bank`, { request: crypto.randomUUID(), entity: item.entity, id: item.id, invoice });
+    const name = first.account.slice(CUSTOMER.length);
+    return { text: `Posted: ${titleOf(item)} to ${name}.`, undo: async () => { await post(`${path}/bank`, { entity: item.entity, id: item.id, ...back }); if (noted) await post(`${path}/bank`, { entity: item.entity, id: item.id, ...noted.before }); }, now: { ...now, postable: false, category_id: null, category: name, paid: { name, payment: back.payment } } };
+  }
+  const done = await post(`${path}/bank`, { entity: item.entity, id: item.id, lines: parts.map(({ account, tax, amount }) => ({ account, tax, amount })), number, text });
+  const names = parts.map((part) => accounts.find((account) => account.id === part.account).name);
   return {
-    options: optionsOf(usable, unpaid.map((entry) => ({ value: `${kind}:${entry.id}`, label: joined(`${name} ${entry.number || ''}`.trim(), entry.name), side: `${exact(entry.amount, entry.currency || currency)} open`, group: name }))),
-    codes: taxes.filter((code) => code[side] !== null), proposed: fits ? `${kind}:${fits.id}` : item.suggestion?.account || '', usual,
-  };
-}
-const isTarget = (value) => /^(invoice|bill):/.test(value);
-
-/** Sends one line. parts: [{ account, tax, amount }]. Returns what to say and how to take it back. */
-async function send(path, item, parts, { accounts, options, currency }) {
-  const [only] = parts;
-  const target = parts.length === 1 && isTarget(only.account) ? { kind: only.account.split(':')[0], id: only.account.split(':')[1] } : undefined;
-  const done = await post(`${path}/bank`, { request: crypto.randomUUID(), ...(item.line ? { line: item.line, person: item.person } : { entity: item.entity, id: item.id }), ...(target ? { target } : { lines: parts }) });
-  const name = parts.length > 1 ? `${parts.length} accounts` : target ? options.find((option) => option.value === only.account)?.label : accountName(accounts.find((account) => account.id === only.account));
-  return {
-    text: `Posted: ${titleOf(item)} to ${name}.${done.total !== done.expected ? ` QuickBooks made ${exact(done.total, currency)} of ${exact(done.expected, currency)}, because it rounds the VAT itself. Please correct the cent there.` : ''}`,
-    undo: () => (item.line ? post(`${path}/entry/undo`, { entity: done.entity, id: done.id }) : post(`${path}/bank`, { entity: done.entity, id: done.id, lines: done.before })),
+    text: `Posted: ${titleOf(item)} to ${names.length > 1 ? `${names.length} accounts` : accountName({ name: names[0] })}.${done.total !== done.expected ? ` QuickBooks made ${exact(done.total, currency)} of ${exact(done.expected, currency)}, because it rounds the VAT itself. Please correct the cent there.` : ''}`,
+    undo: () => post(`${path}/bank`, { entity: done.entity, id: done.id, ...done.before }),
+    now: names.length > 1 ? { ...now, postable: false, category_id: null, category: null, categories: names } : { ...now, category_id: parts[0].account, category: names[0], categories: undefined },
   };
 }
 
-function Open({ address, data, closed, elsewhere, choose }) {
-  const { path, tell, month, questions } = useClient();
+/** Changes only the text of a line. */
+async function rename(path, item, text) {
+  const done = await post(`${path}/bank`, { entity: item.entity, id: item.id, text });
+  return { text: 'Text changed.', undo: () => post(`${path}/bank`, { entity: item.entity, id: item.id, ...done.before }), now: { memo: text || item.bank || null } };
+}
+
+function Lines({ address, data, closed, view, setView, children }) {
+  const { path, tell, month, questions, client, books } = useClient();
+  const connection = books.data?.connection;
   const queries = useQueryClient();
+  const [, setSearch] = useSearchParams();
+  const choose = useMonth();
+  const [text, setText] = useState('');
   const [count, setCount] = useState(PAGE);
-  const { open, vat, usual } = data;
-  // It leaves the list at once; everything else is read again behind it
-  const gone = (item) => {
-    queries.setQueryData([address], (now) => now && { ...now, open: now.open.filter((entry) => keyOf(entry) !== keyOf(item)) });
+  const [setup, setSetup] = useState(false);
+  const { items, accounts, vat } = data;
+  const inSheets = view.by === 'primanota' && view.only !== ALL;
+  const year = yearOf(month, client.year_end);
+  const isYear = inSheets && view.span === 'year';
+  const ledger = useApi(`${path}/ledger?month=${year}`, { enabled: view.by === 'primanota' });
+  const notes = useApi(`${path}/primanota?month=${month}`, { enabled: view.by === 'primanota' && !inSheets });
+  const files = { ...ledger.data?.files, ...notes.data?.files, ...data.files };
+  const canEdit = (item) => !closed && item.postable && (item.open || item.paid?.invoice || isCategory(accounts.find((account) => account.id === item.category_id)));
+  const isNext = (item) => item.open && canEdit(item) && !item.twin;
+  const [active, setActive] = useState(() => { const first = items.find((item) => txnOf(item) === view.txn) || items.find(isNext) || items[0]; return first && keyOf(first); });
+  const [clipped, setClipped] = useState(null); // the line whose documents are open
+
+  const details = (item) => setSearch((now) => { now.set('txn', txnOf(item)); return now; });
+  const turn = (item, change) => queries.setQueryData([address], (now) => now && { ...now, items: now.items.map((entry) => (keyOf(entry) === keyOf(item) ? { ...entry, ...change } : entry)) });
+  const wanted = text.trim().toLowerCase();
+  const fits = (...values) => !wanted || values.some((value) => value?.toLowerCase().includes(wanted));
+  const isNote = view.by === 'primanota';
+  const sheets = ledger.data ? sheetsOf(ledger.data, accounts, isYear ? null : month) : [];
+  const sheet = inSheets ? sheets.find((entry) => entry.account.id === view.only) || (!view.only && sheets[0]) || null : null;
+  const entries = (sheet?.entries || []).map((entry, index) => ({ key: `${txnOf(entry)}/${index}`, entry, item: lineOf(entry, items, accounts) }))
+    .filter(({ entry, item }) => fits(entry.name, entry.memo, entry.number, item.category, ...(item.categories || []), ...entry.contra.map((id) => accounts.find((account) => account.id === id)?.name), KINDS[entry.entity], (entry.debit || entry.credit).toFixed(2)));
+  const rows = isNote && !inSheets && notes.data ? rowsOf(items, notes.data.records, accounts).filter((row) => fits(row.text, row.contra, row.item.name, row.item.number, row.item.account, KINDS[row.item.entity], Math.abs(row.amount).toFixed(2))) : [];
+  const own = [...Map.groupBy(items, (item) => item.account_id)].map(([id, lines]) => { const account = accounts.find((entry) => entry.id === id); return { id, name: account ? numbered(account) : lines[0].account, count: lines.length }; });
+  const list = isNote ? [...new Map((inSheets ? entries : rows).map((row) => [keyOf(row.item), row.item])).values()]
+    : items.filter((item) => (!view.only || item.account_id === view.only) && fits(item.name, item.memo, item.number, item.account, item.category, ...(item.categories || []), KINDS[item.entity], Math.abs(item.amount).toFixed(2)));
+
+  const chosen = (inSheets ? list : [...items, ...list]).find((item) => keyOf(item) === active) || (inSheets ? list[0] : undefined);
+  /** Shows another account, with its first entry in the posting line. */
+  function open(id) {
+    setView({ ...view, only: id });
+    const first = sheets.find((entry) => entry.account.id === id)?.entries[0];
+    if (first) setActive(keyOf(lineOf(first, items, accounts)));
+  }
+  const turnTo = (by) => { const to = sheets[sheets.indexOf(sheet) + by]; if (to) open(to.account.id); };
+  const move = (by) => { const to = list[list.indexOf(chosen) + by]; if (to) setActive(keyOf(to)); };
+
+  /** It turns green at once, and the next one moves into the posting line; everything else is read again behind it. */
+  function posted(item, now) {
+    const at = list.findIndex((entry) => keyOf(entry) === keyOf(item));
+    const next = item.open && (list.slice(at + 1).find(isNext) || list.slice(0, at).find(isNext));
+    turn(item, now);
+    if (next) setActive(keyOf(next));
     queries.invalidateQueries();
-  };
-  const ready = open.filter((item) => item.postable && item.suggestion && (!vat || usual[item.suggestion.account]));
-  const all = useAction(async () => {
-    for (const item of ready) {
-      await send(path, item, [{ account: item.suggestion.account, tax: usual[item.suggestion.account], amount: Math.abs(item.amount) }], { ...data, options: [] });
-      queries.setQueryData([address], (now) => now && { ...now, open: now.open.filter((entry) => keyOf(entry) !== keyOf(item)) });
-    }
+  }
+  const ready = items.filter((item) => isNext(item) && item.suggestion && (!vat || data.usual[item.suggestion.account]));
+  const postAll = useAction(async () => {
+    for (const item of ready) turn(item, (await send(path, item, [{ account: item.suggestion.account, tax: data.usual[item.suggestion.account], amount: Math.abs(item.amount) }], data)).now);
     tell(`${plural(ready.length, 'line')} posted.`);
   });
+  const canSetUp = !unpostedIn(accounts) && !client.archived;
   return (
     <section className="posting">
-      <h2 className="client-part">To post
-        {ready.length > 1 && !closed ? <ConfirmButton className="btn-text" question={`Post ${ready.length} lines to the proposed accounts?`} confirm="Post all" onConfirm={() => all.run()}>{all.busy ? 'Posting…' : `Post all ${ready.length} proposals`}</ConfirmButton> : <span>{plural(open.length, 'line')}</span>}
-      </h2>
-      {all.error && <Notice>{all.error}</Notice>}
-      {closed && open.length > 0 && <Notice>{monthLabel(month, 'name')} is closed. Open it again below to post something.</Notice>}
-      {open.length ? (
-        <table className="sheet sheet-post">
-          <thead><tr><th scope="col">Date</th><th scope="col">Text</th><th scope="col"><span className="sr-only">Documents</span></th><th scope="col" className="num">Amount</th><th scope="col">Contra account{vat && ' and VAT'}</th><th scope="col"><span className="sr-only">Post</span></th></tr></thead>
-          <tbody>
-            {open.slice(0, count).map((item) => <Line key={keyOf(item)} item={item} data={data} disabled={closed || all.busy} onPosted={() => gone(item)} question={questions.find((entry) => !item.line && entry.txn === txnOf(item))} />)}
-          </tbody>
-        </table>
-      ) : <Empty>Everything on this account is posted in {monthLabel(month, 'name')}.</Empty>}
-      {open.length > count && <p className="card-actions"><button className="btn btn-line" type="button" onClick={() => setCount(count + PAGE)}>Show more</button></p>}
-      {elsewhere.length > 0 && <p className="row-meta posting-more">Also to post: {elsewhere.slice(0, 6).map(([other, number]) => <button className="btn-text" type="button" key={other} onClick={() => choose({ month: other.slice(0, 7) })}>{monthLabel(other)} ({number})</button>)}</p>}
+      <div className="client-bar">
+        {children}
+        <select className="input input-short" aria-label="View" value={view.by} onChange={(event) => { localStorage.setItem('posting', event.target.value); setView({ ...view, by: event.target.value, only: '', txn: null }); }}><option value="bank">Bank accounts</option><option value="primanota">Primanota</option></select>
+        {isNote ? ledger.data && <AccountPicker sheets={sheets} value={inSheets ? sheet?.account.id || view.only : ALL} choose={open} /> : (
+          <select className="input input-short" aria-label="Account" value={view.only} onChange={(event) => setView({ ...view, only: event.target.value })}>
+            <option value="">All accounts</option>
+            {own.map((entry) => <option key={entry.id} value={entry.id}>{entry.name}, {entry.count}</option>)}
+          </select>
+        )}
+        {inSheets && <select className="input input-short period" aria-label="Period" value={view.span} onChange={(event) => setView({ ...view, span: event.target.value })}><option value="month">{monthLabel(month, 'name')}</option><option value="year">{yearLabel(year)}</option></select>}
+        <Search value={text} onChange={setText} />
+        {canSetUp && !setup && <button className="btn btn-line" type="button" onClick={() => setSetup(true)}>Set up bank lines</button>}
+        <span className="client-bar-end post-bar">
+          <button className="btn btn-line" type="button" disabled={books.reading || connection?.status !== 'connected'} title={connection?.synced_at ? `Read from QuickBooks ${brief(connection.synced_at)}` : undefined} onClick={books.readAll}>{books.reading ? 'Syncing…' : 'Sync'}</button>
+          {!isNote && ready.length > 1 && <ConfirmButton className="btn btn-line" question={`Post ${ready.length} lines to the proposed accounts?`} confirm="Post all" onConfirm={() => postAll.run()}>{postAll.busy ? 'Posting…' : `Post ${ready.length} proposals`}</ConfirmButton>}
+          {!isNote && <Closing left={items.filter((item) => item.open).length} />}
+        </span>
+      </div>
+      {postAll.error && <Notice>{postAll.error}</Notice>}
+      <div className="post-list">
+        {setup && <Feed accounts={accounts} vat={vat} close={() => setSetup(false)} />}
+        {isNote && !(inSheets ? ledger : notes).data ? <Reading query={inSheets ? ledger : notes} />
+          : sheet && (!wanted || entries.length) ? <AccountSheet key={sheet.account.id} sheet={sheet} rows={entries.slice(0, count)} isPart={Boolean(wanted)} first={isYear ? ledger.data.from : month} last={isYear ? ledger.data.to : lastDay(month)} accounts={accounts} active={chosen && keyOf(chosen)} choose={(item) => setActive(keyOf(item))} clip={setClipped} files={files} />
+          : !list.length ? <Empty>{wanted ? 'Nothing found.' : `Nothing ${isNote ? 'was posted' : 'on the bank and card accounts'} in ${monthLabel(month, 'name')}.`}</Empty>
+          : isNote ? <Primanota rows={rows.slice(0, count)} data={data} active={active} choose={(item) => setActive(keyOf(item))} clip={setClipped} files={files} /> : (
+            <table className={`sheet sheet-post${vat ? ' has-tax' : ''}`}>
+              <thead><tr>
+                <th scope="col">Date</th><th scope="col" className="num">Amount</th><th scope="col">Account</th><th scope="col">Posted to</th>
+                <th scope="col"><span className="sr-only">Documents</span></th><th scope="col">Invoice no.</th><th scope="col">Text</th>{vat && <th scope="col">VAT</th>}
+              </tr></thead>
+              <tbody>
+                {list.slice(0, count).map((item, index) => <Row key={keyOf(item)} item={item} data={data} isFirst={index > 0 && list[index - 1].account_id !== item.account_id} isChosen={keyOf(item) === active} question={questions.find((entry) => entry.txn === txnOf(item))} choose={() => setActive(keyOf(item))} files={files[txnOf(item)]} clip={item.entity && (() => setClipped(item))} />)}
+              </tbody>
+            </table>
+          )}
+        {(inSheets ? entries : isNote ? rows : list).length > count && <p className="card-actions"><button className="btn btn-line" type="button" onClick={() => setCount(count + PAGE)}>Show more</button></p>}
+      </div>
+      {clipped && <Files key={keyOf(clipped)} item={clipped} price={exact(clipped.amount, data.currency)} files={files[txnOf(clipped)]} close={() => setClipped(null)} />}
+      {chosen && <PostingLine key={[keyOf(chosen), chosen.open, chosen.category_id, chosen.tax, chosen.number, chosen.memo, chosen.paid?.invoice].join(' ')} item={chosen} data={data} address={address} canEdit={canEdit(chosen)} closed={closed} disabled={postAll.busy} isNote={isNote} move={move} turnTo={inSheets ? turnTo : undefined} goTo={(item) => { setView({ ...view, txn: txnOf(item) }); choose(`${item.date.slice(0, 7)}-01`); }} files={files[txnOf(chosen)]}
+        clip={() => setClipped(chosen)} details={() => details(chosen)} posted={(now) => posted(chosen, now)} />}
     </section>
   );
 }
 
-/** One line with its fields. start: the account it is on now, when it is corrected. */
-function Line({ item, data, disabled, onPosted, question, start, onCancel }) {
-  const { path, tell } = useClient();
+/** A line of the list. isFirst: the lines of another account begin with it. */
+function Row({ item, data, isChosen, isFirst, question, choose, files = [], clip }) {
+  const { accounts, currency, vat } = data;
   const row = useRef(null);
-  const [typed, setTyped] = useState(null); // until something is chosen, the proposal stands there
-  const { options, codes, proposed, usual } = choicesFor(item, data);
-  const total = Math.abs(item.amount);
-  const taxFor = (account) => (data.vat && codes.some((code) => code.id === usual[account]) ? usual[account] : '');
-  const parts = typed || [start ? { key: 0, account: start, tax: '', amount: '' } : { key: 0, account: proposed, tax: taxFor(proposed), amount: '' }];
-  const rest = cents(total - parts.slice(1).reduce((sum, part) => sum + amountIn(part.amount), 0)); // the first part takes what is left
-  const set = (key, change) => setTyped(parts.map((part) => (part.key === key ? { ...part, ...change } : part)));
-  const needsTax = (part) => data.vat && !isTarget(part.account) && isCategory(data.accounts.find((account) => account.id === part.account));
-  const isReady = parts.every((part, index) => part.account && (!needsTax(part) || part.tax) && (index ? amountIn(part.amount) > 0 : rest > 0));
-  const save = useAction(async () => {
-    const next = row.current?.nextElementSibling?.querySelector('[role="combobox"]');
-    const done = await send(path, item, parts.map((part, index) => ({ account: part.account, tax: needsTax(part) ? part.tax : undefined, amount: index ? amountIn(part.amount) : rest })), { ...data, options });
-    tell(done.text, done.undo);
-    next?.focus();
-    onPosted();
-  }, { refresh: [] });
-  const drop = useAction(() => post(`${path}/bank/lines/remove`, { line: item.line }), { onDone: onPosted });
-  /** Enter posts. With something missing it goes there. */
-  function enter() {
-    if (isReady && !save.busy && !disabled) { save.run(); return; }
-    [...row.current.querySelectorAll('select, .post-amount')].find((field) => !field.value)?.focus();
-  }
-  const keys = (event) => { if (event.key === 'Enter') { event.preventDefault(); enter(); } };
-  const isProposal = !typed && !start && Boolean(item.suggestion) && proposed === item.suggestion.account;
-  const text = <><strong>{titleOf(item)}</strong>{item.memo && item.name && <span>{item.memo}</span>}</>;
+  useEffect(() => { if (isChosen) row.current.scrollIntoView({ block: 'nearest' }); }, [isChosen]);
+  const own = accounts.find((account) => account.id === item.account_id);
+  const proposal = item.open && !item.twin && item.postable ? choicesFor(item, data) : null;
   return (
-    <tr ref={row}>
-      <td data-label="Date">{dayText(item.date)}</td>
-      <td>{item.line ? <span className="txn">{text}</span> : <Txn item={item}>{text}</Txn>}{question && <span className={question.answered ? 'late' : 'row-meta'}>{question.answered ? 'The client has answered' : 'The client was asked'}</span>}</td>
-      <td className="sheet-clips">{!item.line && <Clips files={data.files[txnOf(item)]} />}</td>
-      <td data-label="Amount" className="num">{exact(item.amount, data.currency)}</td>
-      <td className="post-cell">
-        {item.postable === false ? <span className="row-meta">On several accounts. Open it to post the rest.</span> : parts.map((part, index) => (
-          <div className={`post-part${data.vat ? ' has-tax' : ''}${parts.length > 1 ? ' is-split' : ''}`} key={part.key}>
-            <AccountField label={`Contra account for ${titleOf(item)}`} options={parts.length > 1 ? options.filter((option) => !isTarget(option.value) && !isMoney(data.accounts.find((account) => account.id === option.value))) : options} value={part.account} disabled={disabled || save.busy}
-              onChange={(account) => set(part.key, { account, tax: taxFor(account) })} onEnter={enter} />
-            {data.vat && (needsTax(part) || !part.account ? <select className="input" aria-label="VAT" disabled={disabled || save.busy} value={part.tax} onChange={(event) => set(part.key, { tax: event.target.value })} onKeyDown={keys}><option value="">VAT</option>{codes.map((code) => <option key={code.id} value={code.id}>{code.name}</option>)}</select> : <span />)}
-            {parts.length > 1 && (index ? <input className="input num post-amount" aria-label="Amount" inputMode="decimal" autoComplete="off" placeholder="Amount" value={part.amount} onChange={(event) => set(part.key, { amount: event.target.value })} onKeyDown={keys} /> : <span className={`num post-rest${rest > 0 ? '' : ' late'}`}>{exact(rest, data.currency)}</span>)}
-            {parts.length > 1 && (index ? <button className="entry-remove" type="button" aria-label="Remove this part" onClick={() => setTyped(parts.filter((entry) => entry.key !== part.key))}><Icon name="close" /></button> : <span />)}
-          </div>
-        ))}
-        {isProposal && <span className="row-meta">Proposed, like {plural(item.suggestion.count, 'line')} before</span>}
-        {(save.error || drop.error) && <span className="late" role="alert">{save.error || drop.error}</span>}
+    <tr ref={row} className={[isChosen ? 'is-chosen' : !item.open && 'is-posted', isFirst && 'is-first'].filter(Boolean).join(' ') || undefined} onClick={choose}>
+      <td>{dayText(item.date)}</td>
+      <td className="num">{exact(item.amount, currency)}</td>
+      <td>{own && numbered(own)}</td>
+      <td>
+        {!item.open ? placeOf(item, accounts) : item.twin ? <span className="late">Double of {placeOf(item.twin, accounts)}, {dayText(item.twin.date)}</span> : !item.postable ? <span className="late">Partly posted</span>
+          : proposal.parts[0].account && <span className="row-meta">{proposal.options.find((option) => option.value === proposal.parts[0].account)?.label}?</span>}
       </td>
-      <td className="post-actions">
-        {item.postable !== false && <button className="btn btn-ink" type="button" disabled={!isReady || disabled || save.busy} onClick={() => save.run()}>{save.busy ? 'Posting…' : 'Post'}</button>}
-        {item.postable !== false && !isTarget(parts[0].account) && <button className="btn-text btn-text-quiet" type="button" disabled={disabled} onClick={() => setTyped([...parts, { key: parts.at(-1).key + 1, account: '', tax: '', amount: '' }])}>Split</button>}
-        {item.line && <button className="btn-text btn-text-quiet" type="button" disabled={disabled || drop.busy} title="Take this line off the list without posting it" onClick={() => drop.run()}>Remove</button>}
-        {onCancel && <button className="btn-text btn-text-quiet" type="button" onClick={onCancel}>Cancel</button>}
-      </td>
+      <td className="sheet-clips">{clip && <button type="button" className={files.length ? 'has-files' : undefined} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={(event) => { event.stopPropagation(); choose(); clip(); }}><Icon name="clip" /><span className="sr-only">{files.length ? plural(files.length, 'document') : 'Attach a document'}</span></button>}</td>
+      <td>{item.number}</td>
+      <td title={shownText(item)}><button type="button" aria-pressed={isChosen} onClick={choose}>{shownText(item)}</button>{!item.open && <span className="sr-only"> (posted)</span>}{question && <span className={question.answered ? 'late' : 'row-meta'}> {question.answered ? 'The client has answered' : 'The client was asked'}</span>}</td>
+      {vat && <td>{!item.open && data.taxes.find((code) => code.id === item.tax)?.name}</td>}
     </tr>
   );
 }
 
-// ---------- Posted ----------
-function Posted({ data, closed }) {
-  const { month } = useClient();
+// ---------- The posting line ----------
+// What can be given another text: the same as NOTED in functions/_app/bank.js
+const NOTED = ['Purchase', 'Deposit', 'Payment', 'BillPayment', 'Transfer', 'SalesReceipt', 'RefundReceipt', 'JournalEntry'];
+/** The chosen line with its fields, fixed at the bottom. Enter posts, the arrow keys go to the line above or below. */
+function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, move, turnTo, goTo, files = [], clip, details, posted }) {
+  const { path, tell, connection, month } = useClient();
   const queries = useQueryClient();
-  const [text, setText] = useState('');
-  const [editing, setEditing] = useState(null);
-  const [count, setCount] = useState(PAGE);
-  const { posted, accounts, files, currency } = data;
-  if (!posted.length) return null;
-  const wanted = text.trim().toLowerCase();
-  const list = posted.filter((item) => !wanted || [item.name, item.memo, item.number, item.category, ...(item.categories || []), KINDS[item.entity], Math.abs(item.amount).toFixed(2)].some((value) => value?.toLowerCase().includes(wanted)));
+  const { accounts, currency, vat } = data;
+  const isElsewhere = item.date?.slice(0, 7) !== month.slice(0, 7); // in the sheet of a whole year
+  const line = useRef(null);
+  const [typed, setTyped] = useState(null); // until something is chosen, the proposal or the account it is on stands there
+  const [number, setNumber] = useState(null);
+  const [words, setWords] = useState(null);
+  const [making, setMaking] = useState(null); // a new account for one of the parts: { key, name }
+  const { options, codes, taxFor, unpaidOf, invoiceFor, parts: before } = choicesFor(item, data);
+  const parts = typed || before;
+  const rest = cents(Math.abs(item.amount) - parts.slice(1).reduce((sum, part) => sum + amountIn(part.amount), 0)); // the first part takes what is left
+  const set = (key, change) => setTyped(parts.map((part) => (part.key === key ? { ...part, ...change } : part)));
+  const needsTax = (part) => vat && !isCustomer(part.account) && isCategory(accounts.find((account) => account.id === part.account));
+  const isComplete = parts.every((part, index) => part.account && (!needsTax(part) || part.tax) && (!isCustomer(part.account) || part.invoice) && (index ? amountIn(part.amount) > 0 : rest > 0));
+  const isSplit = parts.length > 1;
+  const newNumber = number !== null && number.trim() !== (item.number || '') ? number.trim() : undefined;
+  const newText = words !== null && words.trim() !== shownText(item) ? words.trim() : undefined;
+  const canRename = !closed && !isElsewhere && NOTED.includes(item.entity);
+  const isPlaced = !canEdit || (!item.open && newNumber === undefined && parts.every((part) => ['account', 'tax', 'invoice'].every((key) => part[key] === before[0][key]))); // nothing but the text is new
+  const isSame = isPlaced && newText === undefined;
+  const save = useAction(async () => {
+    const done = isPlaced ? await rename(path, item, newText)
+      : await send(path, item, parts.map((part, index) => ({ account: part.account, tax: needsTax(part) ? part.tax : undefined, amount: index ? amountIn(part.amount) : rest, invoice: part.invoice })), data, { number: newNumber, text: newText });
+    tell(done.text, done.undo);
+    posted(done.now);
+  }, { refresh: [] });
+  const off = disabled || save.busy;
+  useEffect(() => { (line.current.querySelector('[role="combobox"]') || line.current).focus({ preventScroll: true }); }, []);
+  /** Enter posts. With something missing it goes there. */
+  function enter() {
+    if (isSame) { move(1); return; }
+    if ((isPlaced || isComplete) && !off) { save.run(); return; }
+    [...line.current.querySelectorAll('[role="combobox"], .post-tax, .post-invoice, .post-amount')].find((field) => !field.value)?.focus();
+  }
+  const keys = (event) => { if (event.key === 'Enter') { event.preventDefault(); enter(); } };
+  const own = accounts.find((account) => account.id === item.account_id);
   return (
-    <section className="posting">
-      <h2 className="client-part">Posted in {monthLabel(month, 'name')}<span>{plural(posted.length, 'line')}</span></h2>
-      {posted.length > 10 && <div className="client-bar"><Search value={text} onChange={setText} /></div>}
-      <table className="sheet sheet-post">
-        <thead><tr><th scope="col">Date</th><th scope="col">Text</th><th scope="col"><span className="sr-only">Documents</span></th><th scope="col" className="num">Amount</th><th scope="col">Contra account</th><th scope="col"><span className="sr-only">Correct</span></th></tr></thead>
-        <tbody>
-          {list.slice(0, count).map((item, index) => {
-            const key = txnOf(item);
-            const other = accounts.find((account) => account.id === item.category_id);
-            const canCorrect = !closed && ['Purchase', 'Deposit'].includes(item.entity) && isCategory(other);
-            if (editing === key) return <Line key={key} item={{ ...item, suggestion: null }} data={data} start={other.id} onCancel={() => setEditing(null)} onPosted={() => { setEditing(null); queries.invalidateQueries(); }} />;
-            return (
-              <tr key={`${key}/${index}`}>
-                <td data-label="Date">{dayText(item.date)}</td>
-                <td><Txn item={item}><strong>{titleOf(item)}</strong>{item.memo && item.name && <span>{item.memo}</span>}</Txn></td>
-                <td className="sheet-clips"><Clips files={files[key]} /></td>
-                <td data-label="Amount" className="num">{exact(item.amount, currency)}</td>
-                <td data-label="Contra account">{other ? <Sheeted account={other} /> : item.categories?.length ? item.categories.map((name) => accountName({ name })).join(', ') : item.category && accountName({ name: item.category })}</td>
-                <td className="post-actions">{canCorrect && <button className="btn-text btn-text-quiet" type="button" onClick={() => setEditing(key)}>Correct</button>}</td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </table>
-      {!list.length && <Empty>Nothing found.</Empty>}
-      {list.length > count && <p className="card-actions"><button className="btn btn-line" type="button" onClick={() => setCount(count + PAGE)}>Show more</button></p>}
-    </section>
+    <div className={`post-line${vat ? ' has-tax' : ''}${isNote ? ' as-primanota' : ''}`} ref={line} role="group" aria-label="Posting line" tabIndex={-1}
+      onKeyDown={(event) => { if (event.target === line.current && ['ArrowUp', 'ArrowDown'].includes(event.key)) { event.preventDefault(); move(event.key === 'ArrowDown' ? 1 : -1); } else if (event.target === line.current && turnTo && ['ArrowLeft', 'ArrowRight'].includes(event.key)) { event.preventDefault(); turnTo(event.key === 'ArrowRight' ? 1 : -1); } }}>
+      {(item.twin || save.error || !canEdit) && (
+        <p className={save.error || item.twin ? 'late' : 'row-meta'} role={save.error ? 'alert' : undefined}>
+          {save.error || (item.twin ? <>This payment was also entered by hand: {joined(placeOf(item.twin, accounts), item.twin.name, item.twin.number && `No. ${item.twin.number}`, dayText(item.twin.date))}. Do not post it again, match it in QuickBooks. <ToQuickBooks connection={connection} path="banking">Open QuickBooks</ToQuickBooks></>
+            : isElsewhere ? <>Posted in {monthLabel(item.date, 'name')}. <button className="btn-text" type="button" onClick={() => goTo(item)}>Go to {monthLabel(item.date, 'name')} to change it</button></>
+            : closed ? 'The month is closed. Open it again to change something.' : item.open ? 'It lies on several accounts. Post the rest under Details.' : `${KINDS[item.entity] || item.type}, entered in QuickBooks. Here only its text can be changed, the rest there.`)}
+        </p>
+      )}
+      {making && <NewAccount name={making.name} incoming={item.entity === 'Deposit'} close={() => setMaking(null)} made={(account) => { queries.setQueryData([address], (now) => now && { ...now, accounts: [...now.accounts.filter((entry) => entry.id !== account.id), account] }); set(making.key, { account: account.id, tax: '' }); setMaking(null); }} />}
+      <div className="post-fields post-names" aria-hidden="true"><span className="on-date">Date</span><span className="on-amount">Amount</span><span className="on-account">Account</span><span className="on-place">{isNote ? 'Contra account' : 'Post to'}</span><span className="on-file">Document</span><span className="on-number">Invoice no.</span><span className="on-text">Text</span>{vat && <span className="on-vat">VAT</span>}</div>
+      {parts.map((part, index) => (
+        <div className="post-fields" key={part.key}>
+          {!index && <span className="on-date">{dayText(item.date)}</span>}
+          {index ? <input className="input num post-amount on-amount" aria-label="Amount" inputMode="decimal" autoComplete="off" value={part.amount} onChange={(event) => set(part.key, { amount: event.target.value })} onKeyDown={keys} /> : <strong className={`on-amount${rest > 0 ? '' : ' late'}`}>{isNote ? `${figure(isSplit ? rest : Math.abs(item.amount))} ${item.amount > 0 ? 'D' : 'C'}` : exact(isSplit ? rest * Math.sign(item.amount) : item.amount, currency)}</strong>}
+          {!index && <span className="on-account" title={own && numbered(own)}>{own && numbered(own)}</span>}
+          <div className="on-place">{canEdit ? <AccountField label={`Account for ${titleOf(item)}`} options={isSplit ? options.filter((option) => !isCustomer(option.value)) : options} value={part.account} incoming={item.entity === 'Deposit'} disabled={off} onChange={(account) => set(part.key, { account, tax: taxFor(account), invoice: invoiceFor(account) })} onNew={(name) => setMaking({ key: part.key, name })} onEnter={enter} onMove={move} onTurn={turnTo} /> : <span title={placeOf(item, accounts)}>{placeOf(item, accounts)}</span>}</div>
+          {!index && (
+            <>
+              <button className={`on-file post-file${files.length ? ' has-files' : ''}`} type="button" disabled={!item.entity} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={clip}><Icon name="clip" />{files.length || 'Add'}</button>
+              {canEdit && isCustomer(part.account) ? <select className="input post-invoice on-number" aria-label="Open invoice" disabled={off} value={part.invoice} onChange={(event) => set(part.key, { invoice: event.target.value })} onKeyDown={keys}><option value="" />{unpaidOf(part.account).map((entry) => <option key={entry.id} value={entry.id}>{joined(entry.number || 'No number', `${exact(entry.amount, entry.currency || currency)} open`)}</option>)}</select>
+                : canEdit && item.entity === 'Purchase' ? <input className="input on-number" aria-label="Invoice number" maxLength={21} disabled={off} value={number ?? (item.number || '')} onChange={(event) => setNumber(event.target.value)} onKeyDown={keys} /> : <span className="on-number">{item.number}</span>}
+              {canRename ? <input className="input on-text" aria-label="Text" maxLength={1000} autoComplete="off" disabled={off} title={item.bank ? `Text of the bank: ${item.bank}` : undefined} value={words ?? shownText(item)} onChange={(event) => setWords(event.target.value)} onKeyDown={keys} /> : <span className="on-text" title={shownText(item)}>{shownText(item)}</span>}
+            </>
+          )}
+          {vat && (canEdit && (needsTax(part) || !part.account) ? <select className="input post-tax on-vat" aria-label="VAT" disabled={off} value={part.tax} onChange={(event) => set(part.key, { tax: event.target.value })} onKeyDown={keys}><option value="" />{codes.map((code) => <option key={code.id} value={code.id}>{code.name}</option>)}</select> : <span className="on-vat">{!canEdit && codes.find((code) => code.id === item.tax)?.name}</span>)}
+          {index ? <button className="entry-remove on-act" type="button" aria-label="Remove this part" onClick={() => setTyped(parts.filter((entry) => entry.key !== part.key))}><Icon name="close" /></button> : (
+            <div className="post-actions on-act">
+              {canEdit && item.open && !isCustomer(parts[0].account) && <button className="btn-text btn-text-quiet" type="button" disabled={off} onClick={() => setTyped([...parts, { key: parts.at(-1).key + 1, account: '', tax: '', amount: '' }])}>Split</button>}
+              {item.entity && <button className="btn-text btn-text-quiet" type="button" onClick={details}>Details</button>}
+              {(canEdit || canRename) && <button className="btn btn-ink" type="button" disabled={isSame || !(isPlaced || isComplete) || off} onClick={() => save.run()}>{save.busy ? 'Saving…' : item.open && canEdit ? 'Post' : 'Save'}</button>}
+            </div>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+// What can be added while posting. Bank and card accounts come with the connection of a bank in QuickBooks.
+const NEW_TYPES = ['Expense', 'Cost of Goods Sold', 'Other Expense', 'Income', 'Other Income', 'Other Current Asset', 'Other Current Liability', 'Long Term Liability', 'Equity'];
+// QuickBooks wants to know of a fixed asset what it is
+const NEW_ASSETS = {
+  Vehicles: 'Vehicles', MachineryAndEquipment: 'Machinery and equipment', FurnitureAndFixtures: 'Furniture', FixedAssetComputers: 'Computers', Buildings: 'Buildings', LeaseholdImprovements: 'Improvements to rented rooms',
+  Land: 'Land', IntangibleAssets: 'Rights and licences',
+};
+
+/** Adds an account to the chart of accounts in QuickBooks, to be posted to at once. */
+function NewAccount({ name, incoming, made, close }) {
+  const { path } = useClient();
+  const [request] = useState(() => crypto.randomUUID());
+  const add = useAction((fields) => post(`${path}/account`, { request, ...fields }), { onDone: made, refresh: [] }); // made() puts it into the list at once
+  return (
+    <form className="post-new" onSubmit={onSubmit(add.run)}>
+      <input className="input" name="name" aria-label="Name of the account" placeholder="Name" required maxLength={100} defaultValue={name} autoFocus={!name} />
+      <input className="input" name="number" aria-label="Number, if you use numbers" placeholder="Number" maxLength={7} />
+      <select className="input" name="type" aria-label="Kind of account" defaultValue={incoming ? 'Income' : 'Expense'}>{NEW_TYPES.map((type) => <option key={type} value={type}>{TYPES[type]}</option>)}<optgroup label="Fixed assets">{Object.entries(NEW_ASSETS).map(([type, label]) => <option key={type} value={`Fixed Asset/${type}`}>{label}</option>)}<option value="Fixed Asset">Other fixed asset</option></optgroup></select>
+      <button className="btn btn-ink" type="submit" disabled={add.busy}>{add.busy ? 'Adding…' : 'Add'}</button>
+      <button className="btn-text btn-text-quiet" type="button" onClick={close}>Cancel</button>
+      {add.error && <span className="late" role="alert">{add.error}</span>}
+    </form>
   );
 }
 
@@ -250,20 +324,17 @@ function Closing({ left }) {
   if (!entry || entry.state === 'running') return null;
   const byUs = periods.some((item) => item.month === month && item.status === 'closed');
   return (
-    <div className="posting-close">
+    <>
+      {client.changed_months.includes(month) && entry.state === 'closed' && <span className="late">The figures of {name} were changed in QuickBooks after it was closed.</span>}
+      {close.error || open.error ? <span className="late" role="alert">{close.error || open.error}</span> : null}
       {entry.state !== 'closed' ? (
-        <>
-          <p>{left ? `${plural(left, 'line')} in ${name} still to post.` : `${name} is posted. Closing locks it here.`}</p>
-          <ConfirmButton className="btn btn-ink" question={`${left ? `${plural(left, 'line')} ${left === 1 ? 'is' : 'are'} not posted yet. ` : ''}Close ${name}? Nothing in it can be changed here after that.${shown ? ` The client sees revenue of ${money(now.revenue, currency)} and expenses of ${money(now.expenses, currency)} in the portal.` : ''}`} confirm={`Close ${name}`} onConfirm={() => close.run()}>Close {name}</ConfirmButton>
-        </>
+        <ConfirmButton className="btn btn-line" question={`${left ? `${plural(left, 'line')} ${left === 1 ? 'is' : 'are'} not posted yet. ` : ''}Close ${name}? Nothing in it can be changed here after that.${shown ? ` The client sees revenue of ${money(now.revenue, currency)} and expenses of ${money(now.expenses, currency)} in the portal.` : ''}`} confirm={`Close ${name}`} onConfirm={() => close.run()}>Close {name}</ConfirmButton>
       ) : (
         <>
-          <p>{client.changed_months.includes(month) ? <span className="late">{name} is closed, but its figures were changed in QuickBooks afterwards.</span> : `${name} is closed${byUs ? '' : ' in QuickBooks'}.`}</p>
-          {client.changed_months.includes(month) && shown && <button className="btn btn-ink" type="button" disabled={close.busy} onClick={() => close.run()}>Take over the new figures</button>}
-          {byUs && <ConfirmButton className="btn btn-line" question={`Open ${name} again? The client sees in the portal that it is being worked on.`} confirm="Open again" onConfirm={() => open.run()}>Open {name} again</ConfirmButton>}
+          {client.changed_months.includes(month) && shown && <button className="btn btn-line" type="button" disabled={close.busy} onClick={() => close.run()}>Take over the new figures</button>}
+          {byUs ? <ConfirmButton className="btn btn-line" question={`Open ${name} again? The client sees in the portal that it is being worked on.`} confirm="Open again" onConfirm={() => open.run()}>Open {name} again</ConfirmButton> : <span className="row-meta">{name} is closed in QuickBooks.</span>}
         </>
       )}
-      {(close.error || open.error) && <Notice>{close.error || open.error}</Notice>}
-    </div>
+    </>
   );
 }

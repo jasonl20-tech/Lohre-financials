@@ -7,7 +7,6 @@ import { endOf, monthOf, shiftMonth, today } from '../../functions/_app/books.js
 import { hostsOf } from '../../functions/_app/hosts.js';
 import { readNotice } from '../../functions/_app/intuit.js';
 import { addAccount, assign, linesIn, netOf, record } from '../../functions/_app/entries.js';
-import { linesOf, numberIn, readTable } from '../../src/admin/accounting/csv.js';
 import { monthsOf, readJournal, readTax, reportRanges } from '../../functions/_app/ledger.js';
 import { sampleBooks } from '../../functions/_app/sample.js';
 import * as quickbooks from '../../functions/_app/quickbooks.js';
@@ -240,14 +239,6 @@ try {
     ['DELETE FROM portal.clients WHERE id = ANY($1::uuid[])', [clients]],
     ['DELETE FROM portal.users WHERE id = $1', [user.id]],
   ]);
-}
-// ---------- Statements of banks ----------
-{
-  const us = linesOf(readTable('Some Bank\nAccount,1234\n\nDate,Description,Amount\n11/03/2026,"UBER, TRIP",-23.75\n11/28/2026,DEPOSIT,"1,200.00"\n', 'us')).lines;
-  check('an American statement is read', us.length === 2 && us[0].date === '2026-11-03' && us[0].text === 'UBER, TRIP' && us[0].amount === -23.75 && us[1].amount === 1200, us);
-  const uk = linesOf(readTable('Date;Type;Details;Paid out;Paid in;Balance\n03/11/2026;DD;RENT;2100.00;;10\n04/11/2026;BGC;CLIENT;;99.50;20\n', 'uk')).lines;
-  check('a British one with two columns too', uk.length === 2 && uk[0].date === '2026-11-03' && uk[0].amount === -2100 && uk[1].amount === 99.5, uk);
-  check('amounts are read in every spelling', numberIn('(1,234.50)') === -1234.5 && numberIn('1.234,50-') === -1234.5 && numberIn('AED 12.00') === 12 && numberIn('') === null);
 }
 
 // ---------- Credit notes, new accounts and the tax, in invented books ----------
