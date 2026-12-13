@@ -1,21 +1,22 @@
 // Written by scripts/build.mjs
 export const ASSETS = {
   "admin": {
-    "js": "/assets/app/admin-DWC1Ct-k.js",
+    "js": "/assets/app/admin-3xi_jn2H.js",
     "css": [
-      "/assets/app/Chart-Cxxr3mNA.css"
+      "/assets/app/Chart-Bdb1XK-B.css",
+      "/assets/app/admin-DJp_r3R3.css"
     ],
     "preload": [
-      "/assets/app/Chart-C8Up_pCr.js"
+      "/assets/app/Chart-D6DkTpmS.js"
     ]
   },
   "portal": {
-    "js": "/assets/app/portal-BwKJUKf9.js",
+    "js": "/assets/app/portal-Dw3nDVCb.js",
     "css": [
-      "/assets/app/Chart-Cxxr3mNA.css"
+      "/assets/app/Chart-Bdb1XK-B.css"
     ],
     "preload": [
-      "/assets/app/Chart-C8Up_pCr.js"
+      "/assets/app/Chart-D6DkTpmS.js"
     ]
   }
 };

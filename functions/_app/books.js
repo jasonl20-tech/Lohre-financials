@@ -99,6 +99,7 @@ const STATE = `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage
         AND ((p.figures->>'income')::numeric <> x.income + x.other_income OR (p.figures->>'net_income')::numeric <> x.net_income)) AS changed_months,
     (SELECT coalesce(jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'due', t.due, 'repeat', t.repeat) ORDER BY t.due, t.created_at), '[]')
       FROM portal.tasks t WHERE t.client_id = c.id AND t.done_at IS NULL) AS tasks,
+    (SELECT extract(epoch FROM p.looked_at)::int FROM portal.client_pictures p WHERE p.client_id = c.id AND p.data IS NOT NULL) AS picture,
     (SELECT max(x.created_at) FROM portal.messages x WHERE x.client_id = c.id) AS last_message_at,
     new.count AS unanswered, new.since AS unanswered_since,
     -- Questions about transactions that the client has not answered yet, and what else we asked for

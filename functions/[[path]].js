@@ -13,6 +13,7 @@ import { hostsOf } from './_app/hosts.js';
 import { HttpError, UUID, json, moved, sentFromThisSite } from './_app/http.js';
 import * as portal from './_app/portal.js';
 import * as posting from './_app/posting.js';
+import * as pictures from './_app/pictures.js';
 import * as quickbooks from './_app/quickbooks.js';
 import { shellPage } from './_app/shell.js';
 
@@ -37,6 +38,7 @@ const ROUTES = {
     ['GET', '/clients', clients.clients],
     ['POST', '/clients', clients.clientCreate],
     ['GET', '/clients/:id', clients.client],
+    ['GET', '/clients/:id/picture', pictures.ofClient],
     ['POST', '/clients/:id', clients.clientSave],
     ['POST', '/clients/:id/archive', clients.clientArchive],
     ['POST', '/clients/:id/people', clients.personAdd],

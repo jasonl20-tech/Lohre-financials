@@ -401,10 +401,11 @@ a.mark-closed:hover { color: #fff; }
 .late { color: var(--rose-deep); font-size: 0.875rem; font-weight: 500; }
 
 /* The client list covers the whole page, with the search and its filters in one bar on top */
-.main:has(> .crm-bar) { padding: 0; background: #fff; }
+.main:has(> .crm-bar) { padding: 0; }
+.main:has(> .crm-bar) > .table-clients { background: #fff; }
 .main:has(> .crm-bar) > * { max-width: none; }
 .main:has(> .crm-bar) > :is(.notice, .empty) { margin: 1.25rem clamp(1.25rem, 3vw, 2.5rem); }
-.crm-bar { display: flex; flex-wrap: wrap; align-items: stretch; min-height: 4.25rem; border-bottom: 1px solid var(--line); }
+.crm-bar { background: #fff; display: flex; flex-wrap: wrap; align-items: stretch; min-height: 4.25rem; border-bottom: 1px solid var(--line); }
 .crm-search { flex: 1 1 14rem; min-width: 0; min-height: 4.25rem; padding: 0 1rem 0 clamp(1.25rem, 3vw, 2.5rem); border: 0; border-radius: 0; background: #fff; color: var(--ink); font: inherit; }
 .crm-search:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .crm-filter { position: relative; display: flex; align-items: center; padding-right: 0.75rem; }
@@ -430,12 +431,16 @@ a.mark-closed:hover { color: #fff; }
 .table-clients tbody :is(th, td) { padding-top: 0.5rem; padding-bottom: 0.5rem; font-size: 0.9375rem; line-height: 1.35; }
 .table-clients .row-meta { font-size: 0.8125rem; }
 .cell-client { display: flex; align-items: center; gap: 0.75rem; }
+.cell-place { display: flex; align-items: center; gap: 0.4rem; }
+.cell-place .flag { width: 15px; height: 10px; }
+.cell-client .avatar { width: 32px; height: 32px; }
+.avatar-picture { background: #fff; object-fit: cover; }
 .cell-contact .row-meta { display: block; overflow-wrap: anywhere; }
 .cell-ok { display: inline-flex; align-items: center; gap: 0.35rem; }
 .cell-ok .icon { width: 15px; height: 15px; }
 .year { display: flex; width: max-content; align-items: center; gap: 0.15rem; margin: -0.35rem 0 -0.35rem -0.45rem; color: var(--ink); font-variant-numeric: tabular-nums; }
-.year button { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
-.year button:hover:not(:disabled) { background: var(--paper); }
+.year button:not(.table-sort) { display: grid; place-items: center; width: 28px; height: 28px; padding: 0; border: 0; background: none; color: var(--ink); cursor: pointer; }
+.year button:not(.table-sort):hover:not(:disabled) { background: var(--paper); }
 .year button:disabled { color: var(--line-strong); cursor: default; }
 .year .icon { width: 16px; height: 16px; }
 

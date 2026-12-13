@@ -380,4 +380,17 @@ export const migrations = [
       `ALTER TABLE portal.qbo_states ADD COLUMN inquiry_id uuid REFERENCES portal.inquiries (id) ON DELETE CASCADE`,
     ],
   },
+  {
+    id: '011_client_pictures',
+    statements: [
+      // A copy of each client's picture; data is empty when none was found. made_from: the addresses it was looked up with.
+      `CREATE TABLE portal.client_pictures (
+         client_id uuid PRIMARY KEY REFERENCES portal.clients (id) ON DELETE CASCADE,
+         type text,
+         data bytea,
+         made_from text NOT NULL,
+         looked_at timestamptz NOT NULL DEFAULT now()
+       )`,
+    ],
+  },
 ];

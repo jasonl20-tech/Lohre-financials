@@ -4,6 +4,7 @@ import { LINK_DAYS, auditEntry, createLink } from './auth.js';
 import { statesOf, today } from './books.js';
 import { EMAIL, HttpError, UUID, line, lines, readJson } from './http.js';
 import { settings } from './intuit.js';
+import { refreshPictures } from './pictures.js';
 import { detailsOf, refreshStale } from './quickbooks.js';
 
 const COUNTRIES = ['us', 'uk', 'uae'];
@@ -20,6 +21,7 @@ const UNANSWERED = `(SELECT count(*) FROM portal.messages x WHERE x.client_id = 
 // ---------- The list ----------
 export async function clients(ctx) {
   refreshStale(ctx);
+  refreshPictures(ctx);
   const states = await statesOf(ctx.db);
   return {
     configured: Boolean(settings(ctx.env)),

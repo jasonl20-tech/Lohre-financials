@@ -21,7 +21,7 @@ export function shellPage(url, area, boot) {
 <link rel="icon" href="/favicon.ico" sizes="32x32">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-<link rel="preload" href="/assets/fonts/InterVariable.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/assets/fonts/${area === 'admin' ? 'Geist' : 'Inter'}Variable.woff2" as="font" type="font/woff2" crossorigin>
 ${files.css.map((file) => `<link rel="stylesheet" href="${file}">`).join('\n')}
 ${files.preload.map((file) => `<link rel="modulepreload" href="${file}">`).join('\n')}
 <script type="module" src="${files.js}"></script>
