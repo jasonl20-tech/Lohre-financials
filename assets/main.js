@@ -11,81 +11,75 @@
     toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
   };
 
+  // Menus with a panel are <details> elements: they open without JavaScript too.
+  // Here: one open at a time, opened by the pointer on wide screens, closed by Escape,
+  // by a click elsewhere and when the focus moves on.
+  const menus = [...document.querySelectorAll('.nav-menu')];
+  const wide = window.matchMedia('(min-width: 1101px)');
+  const hover = window.matchMedia('(hover: hover)');
+  const pointerMenus = () => wide.matches && hover.matches;
+  const closeMenus = (except) => menus.forEach((m) => { if (m !== except) m.open = false; });
+  let closing;
+  menus.forEach((menu) => {
+    const item = menu.parentElement;
+    const summary = menu.querySelector('summary');
+    menu.addEventListener('toggle', () => { if (menu.open) closeMenus(menu); });
+    item.addEventListener('mouseenter', () => {
+      if (!pointerMenus()) return;
+      clearTimeout(closing);
+      closeMenus(menu);
+      menu.open = true;
+    });
+    item.addEventListener('mouseleave', () => {
+      if (!pointerMenus()) return;
+      clearTimeout(closing);
+      closing = setTimeout(() => { menu.open = false; }, 200);
+    });
+    // The pointer has already opened the menu, so a mouse click on it must not close it again
+    summary.addEventListener('click', (e) => {
+      if (e.detail > 0 && pointerMenus() && menu.open) e.preventDefault();
+    });
+    menu.addEventListener('focusout', (e) => {
+      if (wide.matches && e.relatedTarget && !menu.contains(e.relatedTarget)) menu.open = false;
+    });
+  });
+  document.addEventListener('click', (e) => {
+    if (!e.target.closest('.nav-menu')) closeMenus();
+  });
+
   if (header && toggle) {
     toggle.addEventListener('click', () => setOpen(!header.classList.contains('nav-open')));
     nav?.querySelectorAll('a').forEach((a) => a.addEventListener('click', () => setOpen(false)));
-    document.addEventListener('keydown', (e) => {
-      if (e.key === 'Escape' && header.classList.contains('nav-open')) {
-        setOpen(false);
-        toggle.focus();
-      }
-    });
-    window.matchMedia('(min-width: 961px)').addEventListener('change', (e) => e.matches && setOpen(false));
+    wide.addEventListener('change', () => { setOpen(false); closeMenus(); });
   }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape') return;
+    const open = menus.find((m) => m.open);
+    if (open && wide.matches) {
+      open.open = false;
+      open.querySelector('summary').focus();
+    } else if (header?.classList.contains('nav-open')) {
+      setOpen(false);
+      toggle.focus();
+    }
+  });
 
   const onScroll = () => header?.classList.toggle('is-scrolled', window.scrollY > 8);
   onScroll();
   window.addEventListener('scroll', onScroll, { passive: true });
 
-  // Country dropdown: custom listbox that switches the contact details per market
+  // Country menu: plain links in a <details> element. Close it on Escape and on a click outside.
   const country = document.querySelector('[data-country]');
   if (country) {
-    const button = country.querySelector('.country-toggle');
-    const list = country.querySelector('.country-list');
-    const label = country.querySelector('.country-label');
-    const flagSlot = country.querySelector('.country-flag');
-    const options = [...list.querySelectorAll('[role="option"]')];
-
-    const showMarket = (value) => {
-      document.querySelectorAll('[data-market-info]').forEach((el) => {
-        el.hidden = el.dataset.marketInfo !== value;
-      });
-    };
-    const selected = () => options.find((o) => o.getAttribute('aria-selected') === 'true') || options[0];
-
-    const setOpen = (open, focusTarget) => {
-      list.hidden = !open;
-      button.setAttribute('aria-expanded', String(open));
-      if (open && focusTarget) focusTarget.focus();
-    };
-
-    const choose = (opt) => {
-      options.forEach((o) => o.setAttribute('aria-selected', String(o === opt)));
-      label.textContent = opt.textContent;
-      flagSlot.innerHTML = opt.querySelector('.flag').outerHTML;
-      showMarket(opt.dataset.value);
-      setOpen(false);
-      button.focus();
-    };
-
-    showMarket(selected().dataset.value);
-
-    button.addEventListener('click', () => {
-      const open = list.hidden;
-      setOpen(open, open ? selected() : null);
-    });
-
-    button.addEventListener('keydown', (e) => {
-      if (e.key === 'ArrowDown' && list.hidden) {
-        e.preventDefault();
-        setOpen(true, selected());
-      }
-    });
-
-    options.forEach((opt) => {
-      opt.addEventListener('click', () => choose(opt));
-      opt.addEventListener('keydown', (e) => {
-        const i = options.indexOf(opt);
-        if (e.key === 'ArrowDown') { e.preventDefault(); options[(i + 1) % options.length].focus(); }
-        else if (e.key === 'ArrowUp') { e.preventDefault(); options[(i - 1 + options.length) % options.length].focus(); }
-        else if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); choose(opt); }
-        else if (e.key === 'Escape') { e.preventDefault(); setOpen(false); button.focus(); }
-        else if (e.key === 'Tab') { setOpen(false); }
-      });
-    });
-
     document.addEventListener('click', (e) => {
-      if (!country.contains(e.target)) setOpen(false);
+      if (!country.contains(e.target)) country.open = false;
+    });
+    country.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape' && country.open) {
+        e.stopPropagation();
+        country.open = false;
+        country.querySelector('summary').focus();
+      }
     });
   }
 
@@ -103,10 +97,13 @@
       button.setAttribute('aria-expanded', String(open));
       if (open && focusTarget) focusTarget.focus();
     };
-    const choose = (opt) => {
+    const apply = (opt) => {
       options.forEach((o) => o.setAttribute('aria-selected', String(o === opt)));
       value.textContent = opt.textContent;
       input.value = opt.dataset.value;
+    };
+    const choose = (opt) => {
+      apply(opt);
       setOpen(false);
       button.focus();
     };

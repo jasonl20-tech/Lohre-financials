@@ -8,3 +8,11 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
   Strict-Transport-Security: max-age=31536000
   Content-Security-Policy: default-src 'self'; img-src 'self' data:; style-src 'self'; script-src 'self'; font-src 'self'; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+
+# Page sources: public like the repository, but not for search engines
+/_src/*
+  X-Robots-Tag: noindex
+
+# The font file never changes under its name, so browsers may keep it
+/assets/fonts/*
+  Cache-Control: public, max-age=31536000, immutable

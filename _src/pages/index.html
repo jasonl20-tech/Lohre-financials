@@ -1,0 +1,189 @@
+slug: /
+nav: Home
+group: home
+title: {{home.title}}
+description: {{home.description}}
+scripts: carousel counter contact
+---
+
+    <!-- Hero -->
+    <section class="hero-wrap">
+      <div class="hero">
+        <picture>
+          <source type="image/webp" srcset="/assets/hero-office.webp">
+          <img class="hero-bg" src="/assets/hero-office.jpg" width="1024" height="683" alt="Office building of Lohre &amp; Co. Financial Group at dusk" fetchpriority="high">
+        </picture>
+        <div class="hero-shade" aria-hidden="true"></div>
+        <div class="container hero-grid">
+          <h1>Accounting you can <em>rely on.</em></h1>
+          <div class="hero-actions">
+            <a class="btn btn-white" href="{{base}}/contact/">Schedule a consultation</a>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Who we are -->
+    <section class="section" id="about">
+      <div class="container">
+        <h2 class="statement-title">Accounting for businesses <span class="faded">{{home.faded}}</span></h2>
+        <div class="statement-foot">
+          <p class="lead">{{home.lead}}</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- Services -->
+    <section class="section section-paper" id="services">
+      <div class="container">
+        <div class="head-split">
+          <h2>What we do.</h2>
+          <p class="lead">Day-to-day accounting in QuickBooks Online, from clean categories to the annual numbers.</p>
+        </div>
+{{> pillars}}
+      </div>
+    </section>
+
+    <!-- Meetings: a photo of a client call and a short text -->
+    <section class="section" id="meetings">
+      <div class="container meet">
+        <div class="meet-photo">
+          <img src="/assets/meeting-call.jpg" width="2000" height="1125" alt="Accountant on a video call with a client, going through figures on a laptop" loading="lazy">
+        </div>
+        <div class="meet-text">
+          <h2>Talk to your accountant <span class="faded">face to face.</span></h2>
+          <p class="lead">We meet you on Zoom to set up your books, to answer questions during the year and to walk you through your year-end numbers. You see the figures on screen while we explain them.</p>
+          <a class="btn btn-primary" href="#contact-form">Schedule a call</a>
+        </div>
+      </div>
+    </section>
+
+    <!-- Contact: form on the left, direct contact on the right. Sent by functions/contact.js. -->
+    <section class="section section-dark" id="contact-form">
+      <div class="container">
+        <div class="head center">
+          <h2>Tell us about your books.</h2>
+          <p class="lead">Send a short message and we will reply within one business day.</p>
+        </div>
+        <div class="contact-layout">
+{{> contact-form}}
+        </div>
+      </div>
+    </section>
+
+    <!-- Why work with us -->
+    <section class="section section-paper" id="how-we-work">
+      <div class="container split-reasons">
+        <div class="split-intro">
+          <h2>Why work with us.</h2>
+          <p class="lead">A real team, a personal account manager and systems that are always up to date.</p>
+          <a class="btn btn-primary split-cta" href="#contact-form">Start a conversation</a>
+        </div>
+        <ol class="reasons">
+          <li class="reason">
+            <h3>Personal account manager</h3>
+            <p>One named person who knows your books and stays your contact from setup to year-end.</p>
+          </li>
+          <li class="reason">
+            <h3>Experienced, qualified team</h3>
+            <p>Three years of experience and strong qualifications. Every team member is vetted before they work on your books.</p>
+          </li>
+          <li class="reason">
+            <h3>Leaders who ran businesses</h3>
+            <p>Our leaders have owned and run businesses themselves, so they read your numbers the way an owner does.</p>
+          </li>
+          <li class="reason">
+            <h3>Fast answers</h3>
+            <p>Quick replies, technical support and custom meetings when you need them, with no waiting weeks.</p>
+          </li>
+          <li class="reason">
+            <h3>Modern, secure systems</h3>
+            <p>Our systems are highly secure and always on the latest versions. No outdated technology.</p>
+          </li>
+          <li class="reason">
+            <h3>A real team, not freelancers</h3>
+            <p>You work with a permanent team, not freelancers or other outside contractors.</p>
+          </li>
+        </ol>
+      </div>
+    </section>
+
+    <!-- Industries -->
+    <section class="section" id="industries" data-carousel>
+      <div class="container">
+        <div class="industries-head">
+          <div class="head">
+            <h2>Industries we know well.</h2>
+            <p class="lead">Online shops, agencies, clinics and more. We set up QuickBooks around how your business actually earns and spends.</p>
+          </div>
+          <div class="carousel-controls">
+            <button type="button" class="carousel-btn" data-carousel-prev aria-label="Show previous industries">&larr;</button>
+            <button type="button" class="carousel-btn" data-carousel-next aria-label="Show next industries">&rarr;</button>
+          </div>
+        </div>
+        <ul class="carousel-track" role="list" tabindex="0" aria-label="Industries we serve">
+{{industrySlides}}
+        </ul>
+      </div>
+    </section>
+
+    <!-- Client portal: a screenshot of the portal on ink -->
+    <section class="section section-paper" id="portal">
+      <div class="container">
+        <div class="head-split">
+          <h2>Your client portal. <span class="faded">Everything in one place.</span></h2>
+          <p class="lead">Upload documents, download your reports and write to your account manager, all with one login. <a class="text-link" href="{{base}}/client-portal/">More about the portal</a></p>
+        </div>
+        <div class="portal-stage">
+          <img class="portal-shot" src="/assets/client-portal.webp" width="2400" height="1500" alt="The Lohre &amp; Co. client portal with the status of the books, a revenue chart, reports, messages and document upload" loading="lazy">
+        </div>
+        <ul class="portal-points" role="list">
+          <li>
+            <h3>Documents</h3>
+            <p>Upload receipts, bank statements and contracts from your computer or your phone.</p>
+          </li>
+          <li>
+            <h3>Reports</h3>
+            <p>Your profit and loss, balance sheet and annual evaluation, ready to download.</p>
+          </li>
+          <li>
+            <h3>Messages</h3>
+            <p>Write to your account manager directly in the portal.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- The firm in two figures -->
+{{> figures}}
+
+    <!-- Contact -->
+    <section class="section section-paper" id="contact">
+      <div class="container">
+        <div class="cta-box">
+          <div class="cta-main">
+            <h2>Let's talk about your books.</h2>
+            <p class="lead">Tell us briefly about your business and where it is registered. We reply personally, usually within one business day, and arrange a free 30-minute intro call.</p>
+            <div class="cta-actions">
+              <a class="btn btn-accent" href="mailto:inquire@lohregroup.com?subject=Intro%20call%20request">Email us</a>
+            </div>
+          </div>
+          <div class="cta-side">
+            <dl class="contact-list">
+              <div>
+                <dt>Accounting</dt>
+                <dd><a href="mailto:accounting@lohregroup.com">accounting@lohregroup.com</a></dd>
+              </div>
+              <div>
+                <dt>Inquiries</dt>
+                <dd><a href="mailto:inquire@lohregroup.com">inquire@lohregroup.com</a></dd>
+              </div>
+              <div>
+                <dt>Support</dt>
+                <dd><a href="mailto:support@lohregroup.com">support@lohregroup.com</a></dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </div>
+    </section>

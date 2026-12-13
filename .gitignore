@@ -1,0 +1,11 @@
+# Local secrets: never commit them. This repository is public.
+.dev.vars
+.env
+.env.*
+
+# Local tool folders and temporary build output
+.wrangler/
+.claude/
+_covers/
+node_modules/
+.DS_Store

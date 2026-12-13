@@ -1,0 +1,7 @@
+# Other ways people may type a country version
+/dubai /uae/ 301
+/dubai/* /uae/:splat 301
+/ae /uae/ 301
+/ae/* /uae/:splat 301
+/gb /uk/ 301
+/gb/* /uk/:splat 301
