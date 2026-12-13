@@ -1,8 +1,26 @@
-// Parts several admin pages use: a fresh access link and the list of people.
+// Parts several admin pages use: the bar on top, the named parts of a page, a fresh access link and the list of people.
 import { useState } from 'react';
+import { Link } from 'react-router';
 import { post, useAction } from '../shared/api.js';
 import { dateText, dateTime, firstName, joined, mailto } from '../shared/format.js';
 import { Card, ConfirmButton, Icon, Notice } from '../shared/ui.jsx';
+
+/** The bar on top of a page: its name on the left, with the way back if there is one, and its buttons on the right. */
+export const Bar = ({ title, back, children }) => (
+  <div className="crm-bar dash-bar">
+    <p className="dash-title">{back && <Link className="icon-plain" to={back.to} aria-label={back.label} title={back.label}><Icon name="back" /></Link>}{title}</p>
+    {children}
+  </div>
+);
+
+/** One part of a page: its name on the left, its content in the middle, what can be done with it on the right. */
+export const Part = ({ id, title, action, children }) => (
+  <section className="info-part" id={id}>
+    <h2>{title}</h2>
+    <div className="info-content">{children}</div>
+    <div className="info-action">{action}</div>
+  </section>
+);
 
 /** An access link is shown once, right after it was created. The database keeps only its fingerprint. */
 export function LinkPanel({ link, children }) {
@@ -26,7 +44,7 @@ export function LinkPanel({ link, children }) {
   );
 }
 
-const accessOf = (person) => {
+export const accessOf = (person) => {
   if (person.status !== 'active') return 'Access disabled';
   if (person.last_login_at) return `Last signed in ${dateTime(person.last_login_at)}`;
   if (person.password_set_at) return 'Password set';

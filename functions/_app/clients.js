@@ -2,6 +2,7 @@
 // and history, and the people of a company who can sign in to the portal. The bookkeeping itself is in accounting.js.
 import { LINK_DAYS, auditEntry, createLink } from './auth.js';
 import { statesOf, today } from './books.js';
+import { withHistory } from './fees.js';
 import { EMAIL, HttpError, UUID, line, lines, readJson } from './http.js';
 import { settings } from './intuit.js';
 import { refreshPictures } from './pictures.js';
@@ -16,8 +17,6 @@ const ARCHIVED = 'This client is archived. Restore it under Access first.';
 
 export const refuse = (message, status = 422) => { throw new HttpError(status, message); };
 
-// Messages of a client count as open until somebody has answered, or said that no answer is needed
-const UNANSWERED = `(SELECT count(*) FROM portal.messages x WHERE x.client_id = c.id AND NOT x.from_staff AND x.created_at > c.staff_read_at)::int AS unanswered`;
 
 // ---------- The list ----------
 export async function clients(ctx) {
@@ -140,7 +139,7 @@ export async function clientCreate(ctx) {
 async function loadClient({ db, params }) {
   const client = await db.one(
     `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.entity_type, c.tax_number, c.email, c.phone, c.website,
-            c.address, c.services, c.service_terms, c.monthly_fee, c.billing_name, c.billing_email, c.billing_address, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.is_firm, c.books_from, c.books_due_day,
+            c.address, c.services, c.service_terms, c.monthly_fee, c.billing_name, c.billing_email, c.billing_address, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.paused_at, c.created_at::date::text AS created, c.is_firm, c.books_from, c.books_due_day,
             m.name AS manager, q.company
      FROM portal.clients c LEFT JOIN portal.users m ON m.id = c.account_manager_id LEFT JOIN portal.qbo_connections q ON q.client_id = c.id
      WHERE c.id = $1`, [params.id]);
@@ -167,6 +166,8 @@ export async function clientSave(ctx) {
   const item = await loadClient(ctx);
   const company = await companyOf(ctx.db, { ...form, ...(item.locked.includes('name') && { name: item.name }), ...(item.locked.includes('country') && { country: item.country }) });
   for (const field of item.locked) delete company[field];
+  if (company.service_terms) company.service_terms = withHistory(company.service_terms, item.service_terms, item.client_since || item.created, today());
+  company.paused_at = company.stage === 'paused' ? item.paused_at || today() : null;
   const fields = Object.keys(company).map((column, index) => `${column} = $${index + 2}`).join(', ');
   await ctx.db.batch([
     [`UPDATE portal.clients SET ${fields} WHERE id = $1`, [item.id, ...Object.values(company)]],
@@ -367,12 +368,3 @@ export async function clientMessageSend(ctx) {
   ]);
   return { ok: true };
 }
-
-export const conversations = async ({ db }) => ({
-  conversations: await db.query(
-    `SELECT c.id, c.name, left(last.body, 240) AS body, last.created_at, last.from_staff, ${UNANSWERED}
-     FROM portal.clients c
-     JOIN LATERAL (SELECT body, created_at, from_staff FROM portal.messages WHERE client_id = c.id ORDER BY created_at DESC LIMIT 1) last ON true
-     WHERE c.archived_at IS NULL
-     ORDER BY last.created_at DESC LIMIT 200`),
-});

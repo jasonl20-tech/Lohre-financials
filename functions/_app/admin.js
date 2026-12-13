@@ -1,11 +1,10 @@
-// API of the admin area (admin.lohregroup.com): the overview, inquiries from the website and the team.
-// The client records are in clients.js, QuickBooks in quickbooks.js. Everything here requires a
+// API of the admin area (admin.lohregroup.com): the numbers of the navigation, inquiries from the website and the team.
+// The start page is in overview.js, the client records in clients.js, QuickBooks in quickbooks.js. Everything here requires a
 // signed-in member of staff.
 import { auditEntry } from './auth.js';
-import { statesOf, today } from './books.js';
-import { PEOPLE_SQL, linkFor, personOf, refuse, saveNew, setStatus, statusOf } from './clients.js';
+import { today } from './books.js';
+import { linkFor, personOf, refuse, saveNew, setStatus, statusOf } from './clients.js';
 import { HttpError, lines, readJson } from './http.js';
-import { refreshStale } from './quickbooks.js';
 
 /** Numbers next to the navigation entries. */
 export const counts = ({ db }) => db.one(
@@ -13,36 +12,11 @@ export const counts = ({ db }) => db.one(
           (SELECT count(DISTINCT m.client_id) FROM portal.messages m JOIN portal.clients c ON c.id = m.client_id
             WHERE NOT m.from_staff AND m.created_at > c.staff_read_at AND c.archived_at IS NULL)::int AS messages`);
 
-// ---------- Overview ----------
-/** What is waiting across all clients, and the open inquiries. */
-export async function overview(ctx) {
-  refreshStale(ctx);
-  const [states, inquiries] = await Promise.all([
-    statesOf(ctx.db),
-    ctx.db.query(`SELECT id, created_at, name, company, country, status FROM portal.inquiries
-      WHERE status <> 'done' ORDER BY (status = 'new') DESC, created_at DESC LIMIT 6`),
-  ]);
-  const todos = states.flatMap(({ id, name, todos: own }) => own.map((todo) => ({ client: { id, name }, ...todo })));
-  const soon = new Date(Date.now() + 14 * 86_400_000).toISOString().slice(0, 10);
-  return {
-    today: today(),
-    stats: {
-      clients: states.filter((client) => !client.archived && client.stage !== 'paused').length,
-      overdue: states.filter(({ books }) => books.overdue).length, open: states.filter(({ books }) => books.waiting && !books.overdue).length,
-    },
-    // Late ones first, then what can be done now, then what is due within two weeks
-    todos: [...todos.filter((todo) => todo.late).sort((a, b) => a.due.localeCompare(b.due)), ...todos.filter((todo) => !todo.late && !todo.due),
-      ...todos.filter((todo) => !todo.late && todo.due && todo.due <= soon).sort((a, b) => a.due.localeCompare(b.due))],
-    waiting: states.filter((client) => !client.archived && (client.asked || client.requests.length)).map(({ id, name, asked, requests }) => ({ id, name, asked, requests })),
-    inquiries,
-  };
-}
-
 // ---------- Inquiries from the contact form ----------
 export const inquiries = async ({ db }) => ({
   inquiries: await db.query(
-    `SELECT id, created_at, name, company, country, status, left(coalesce(message, ''), 240) AS message
-     FROM portal.inquiries ORDER BY created_at DESC LIMIT 500`),
+    `SELECT i.id, i.created_at, i.name, i.company, i.email, i.country, i.status, left(coalesce(i.message, ''), 240) AS message, i.client_id, c.name AS client_name
+     FROM portal.inquiries i LEFT JOIN portal.clients c ON c.id = i.client_id ORDER BY i.created_at DESC LIMIT 500`),
 });
 
 export async function inquiry({ db, params }) {
@@ -60,7 +34,8 @@ export async function inquiry({ db, params }) {
 export async function inquirySave(ctx) {
   const form = await readJson(ctx.request);
   const item = await inquiry(ctx);
-  const note = lines(form.note);
+  // The list changes the status only; the note then stays as it is
+  const note = form.note === undefined ? item.note || '' : lines(form.note);
   if (!['new', 'in_progress', 'done'].includes(form.status)) refuse('Please choose a status.');
   if (note.length > 2000) refuse('The note is too long (maximum 2,000 characters).');
   await ctx.db.batch([
@@ -81,7 +56,16 @@ export async function inquiryDelete(ctx) {
 
 // ---------- Team: the people of the firm who can sign in here ----------
 export const team = async ({ db }) => ({
-  people: await db.query(`${PEOPLE_SQL} WHERE u.role = 'staff' ORDER BY u.is_owner DESC, (u.status = 'active') DESC, lower(u.name)`),
+  today: today(),
+  people: await db.query(
+    `SELECT u.id, u.name, u.email, u.status, u.is_owner, u.password_set_at, u.last_login_at,
+            (SELECT max(l.expires_at) FROM portal.access_links l WHERE l.user_id = u.id AND l.used_at IS NULL AND l.expires_at > now()) AS link_until,
+            (SELECT max(s.last_seen_at) FROM portal.sessions s WHERE s.user_id = u.id) AS last_seen_at,
+            (SELECT coalesce(jsonb_agg(jsonb_build_object('id', c.id, 'name', c.name) ORDER BY lower(c.name)), '[]')
+              FROM portal.clients c WHERE c.account_manager_id = u.id AND c.archived_at IS NULL) AS clients,
+            (SELECT count(*) FROM portal.audit_log a WHERE a.actor_id = u.id AND a.action IN ('category_set', 'entry_added') AND a.at >= date_trunc('month', now()))::int AS posted,
+            (SELECT count(*) FROM portal.audit_log a WHERE a.actor_id = u.id AND a.action = 'month_closed' AND a.at >= date_trunc('month', now()))::int AS closed
+     FROM portal.users u WHERE u.role = 'staff' ORDER BY u.is_owner DESC, (u.status = 'active') DESC, lower(u.name)`),
 });
 
 export async function teamAdd(ctx) {

@@ -4,16 +4,16 @@ import { useApi } from '../shared/api.js';
 import { brief, excerpt, monthLabel, plural } from '../shared/format.js';
 import { Card, Empty, Icon } from '../shared/ui.jsx';
 
-// kind: [part of the history, icon, text]
-const KINDS = {
+// kind: [part of the history, icon, text]. The overview shows the same events for all clients.
+export const KINDS = {
   message: ['messages', 'message', ({ who, text }) => <><strong>{who || 'Former contact'}</strong> wrote: {excerpt(text, 200)}</>],
   month_closed: ['books', 'book', ({ text }) => <strong>{monthLabel(text)} closed</strong>],
   month_opened: ['books', 'book', ({ text }) => <strong>{monthLabel(text)} opened again</strong>],
-  category_set: ['books', 'list', ({ text, count }) => (count === 1 ? <><strong>Category changed</strong>, {text}</> : <strong>{plural(count, 'transaction')} given a category</strong>)],
+  category_set: ['books', 'list', ({ text, count }) => (count === 1 ? <><strong>Posted</strong>{text && `: ${text}`}</> : <strong>{plural(count, 'bank line')} posted</strong>)],
   text_set: ['books', 'list', ({ text, count }) => (count === 1 ? <><strong>Text changed</strong>{text && `, ${text}`}</> : <strong>{plural(count, 'text')} changed</strong>)],
   entry_added: ['books', 'plus', ({ text, count }) => (count === 1 ? <><strong>Recorded</strong>{text && `: ${text}`}</> : <strong>{plural(count, 'entry', 'entries')} recorded</strong>)],
   entry_removed: ['books', 'plus', ({ text, count }) => (count === 1 ? <><strong>Taken back</strong>{text && `: ${text}`}</> : <strong>{plural(count, 'entry', 'entries')} taken back</strong>)],
-  document_sent: ['books', 'clip', ({ who, text, count }) => <><strong>{who || 'Somebody'}</strong> sent {count === 1 ? text : plural(count, 'document')}</>],
+  document_sent: ['books', 'clip', ({ who, text, count }) => <><strong>{who || 'Somebody'}</strong> sent {count === 1 ? text || 'a document' : plural(count, 'document')}</>],
   quickbooks_connected: ['books', 'link', () => <strong>QuickBooks connected</strong>],
   quickbooks_disconnected: ['books', 'link', () => <strong>QuickBooks disconnected</strong>],
   sign_in: ['portal', 'users', ({ who }) => <><strong>{who}</strong> signed in to the portal</>],

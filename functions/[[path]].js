@@ -12,6 +12,7 @@ import { createDb } from './_app/db.js';
 import * as documents from './_app/documents.js';
 import { hostsOf } from './_app/hosts.js';
 import { HttpError, UUID, json, moved, sentFromThisSite } from './_app/http.js';
+import { overview } from './_app/overview.js';
 import * as portal from './_app/portal.js';
 import * as posting from './_app/posting.js';
 import * as pictures from './_app/pictures.js';
@@ -31,7 +32,9 @@ const ROUTES = {
   admin: [
     ...SHARED,
     ['GET', '/counts', admin.counts],
-    ['GET', '/overview', admin.overview],
+    ['GET', '/overview', overview],
+    ['GET', '/account/devices', account.devices],
+    ['POST', '/account/devices/leave', account.devicesLeave],
     ['GET', '/inquiries', admin.inquiries],
     ['GET', '/inquiries/:id', admin.inquiry],
     ['POST', '/inquiries/:id', admin.inquirySave],
@@ -55,7 +58,6 @@ const ROUTES = {
     ['DELETE', '/clients/:id/tasks/:task', clients.taskRemove],
     ['GET', '/clients/:id/invoices', billing.ofClient],
     ['POST', '/clients/:id/customer', billing.customerSave],
-    ['GET', '/conversations', clients.conversations],
     ['GET', '/staff', clients.staff],
     ['GET', '/clients/:id/notes', clients.notes],
     ['POST', '/clients/:id/notes', clients.noteAdd],

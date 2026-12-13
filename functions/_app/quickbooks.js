@@ -173,7 +173,7 @@ export async function list({ db, env, hosts }) {
     // Without it, changes are noticed only while somebody works in the admin area
     notices: { address: hosts.local ? null : `${hosts.admin}${NOTICES}`, configured: Boolean(env.QBO_WEBHOOK_TOKEN) },
     connections: await db.query(
-      `SELECT ${CONNECTION}, c.name, (c.archived_at IS NOT NULL) AS archived
+      `SELECT ${CONNECTION}, c.name, c.country, (c.archived_at IS NOT NULL) AS archived
        FROM portal.qbo_connections q JOIN portal.clients c ON c.id = q.client_id
        ORDER BY (q.status = 'expired') DESC, (q.sync_error IS NOT NULL) DESC, lower(c.name)`),
   };

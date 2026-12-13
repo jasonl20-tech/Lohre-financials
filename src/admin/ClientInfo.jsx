@@ -6,19 +6,10 @@ import { BASES, COUNTRIES, CURRENCIES, EVERY, MONTHS, SERVICES, STAGES, TAX_NUMB
 import { ConfirmButton, EmailField, Empty, Field, Icon, Notice, Select, TextArea } from '../shared/ui.jsx';
 import Invoices from './ClientInvoices.jsx';
 import { ConnectionCard } from './QuickBooks.jsx';
-import { LinkPanel, People } from './parts.jsx';
+import { LinkPanel, Part, People } from './parts.jsx';
 
 /** The parts that have an address of their own, such as /clients/…/billing. */
 export const PLACES = ['company', 'contact', 'agreement', 'services', 'billing', 'invoices', 'accounting-details', 'access', 'connection'];
-
-/** One part: its name on the left, its content on the right. */
-const Part = ({ id, title, action, children }) => (
-  <section className="info-part" id={id}>
-    <h2>{title}</h2>
-    <div className="info-content">{children}</div>
-    <div className="info-action">{action}</div>
-  </section>
-);
 
 /** The whole record as the server takes it; a form then changes its own fields only. */
 const recordOf = (client) => ({
@@ -123,13 +114,13 @@ function Services({ client }) {
       <>
         {keys.length > 0 && (
           <div className="services">
-            <div className="services-head" aria-hidden="true"><span>Service</span><span>Fee in {currency}</span><span>Billed</span><span>Since</span></div>
+            <div className="services-head" aria-hidden="true"><span>Service</span><span>Fee in {currency}</span><span>Billed</span><span>Valid from</span></div>
             {keys.map((key) => (
               <div className="services-row" key={key}>
                 <strong>{SERVICES[key]}</strong>
                 <input className="input" name={`${key}-fee`} inputMode="decimal" placeholder="0" aria-label={`${SERVICES[key]}: fee`} defaultValue={plain(terms[key]?.fee)} />
                 <select className="input" name={`${key}-every`} aria-label={`${SERVICES[key]}: billed`} defaultValue={terms[key]?.every || USUAL[key] || 'month'}>{Object.entries(EVERY).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select>
-                <input className="input" name={`${key}-since`} type="date" aria-label={`${SERVICES[key]}: since`} defaultValue={terms[key]?.since || ''} />
+                <input className="input" name={`${key}-since`} type="date" aria-label={`${SERVICES[key]}: valid from`} defaultValue={terms[key]?.since || ''} />
                 <button className="icon-plain" type="button" aria-label={`Remove ${SERVICES[key]}`} title="Remove" onClick={() => setKeys(keys.filter((other) => other !== key))}><Icon name="close" /></button>
               </div>
             ))}
@@ -141,15 +132,17 @@ function Services({ client }) {
             {left.map((key) => <option key={key} value={key}>{SERVICES[key]}</option>)}
           </select>
         )}
+        {keys.length > 0 && <p className="field-hint">When a fee goes up or down, enter the new fee and the day it starts. The months before keep the old one in the overview.</p>}
       </>
     )}>
       {client.services.length ? (
         <table className="table services-table">
-          <thead><tr><th scope="col">Service</th><th scope="col">Billed</th><th scope="col">Since</th><th scope="col" className="num">Fee</th></tr></thead>
+          <thead><tr><th scope="col">Service</th><th scope="col">Billed</th><th scope="col">Valid from</th><th scope="col" className="num">Fee</th></tr></thead>
           <tbody>
             {client.services.map((key) => (
-              <tr key={key}><th scope="row">{SERVICES[key]}</th><td data-label="Billed">{EVERY[terms[key]?.every || USUAL[key] || 'month']}</td><td data-label="Since">{terms[key]?.since ? dateText(terms[key].since) : '–'}</td>
-                <td data-label="Fee" className="num">{terms[key]?.fee ? exact(terms[key].fee, currency) : 'No fee yet'}</td></tr>
+              <tr key={key}><th scope="row">{SERVICES[key]}</th><td data-label="Billed">{EVERY[terms[key]?.every || USUAL[key] || 'month']}</td><td data-label="Valid from">{terms[key]?.since ? dateText(terms[key].since) : '–'}</td>
+                <td data-label="Fee" className="num">{terms[key]?.fee ? exact(terms[key].fee, currency) : 'No fee yet'}
+                  {terms[key]?.earlier && <span className="row-meta">{terms[key].earlier.map((old) => `${exact(old.fee, currency)} until ${dateText(old.until)}`).join(', ')}</span>}</td></tr>
             ))}
           </tbody>
           {client.monthly_fee && <tfoot><tr><th scope="row" colSpan={3}>Every month</th><td className="num">{exact(client.monthly_fee, currency)}</td></tr></tfoot>}

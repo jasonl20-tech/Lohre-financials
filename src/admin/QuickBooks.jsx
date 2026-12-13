@@ -4,8 +4,11 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { post, useAction, useApi } from '../shared/api.js';
-import { BASES, brief, dateTime, joined, plural } from '../shared/format.js';
-import { Card, ConfirmButton, Empty, Loaded, Notice, Page } from '../shared/ui.jsx';
+import { Flag } from '../shared/Flag.jsx';
+import { BASES, COUNTRIES, brief, joined } from '../shared/format.js';
+import { Avatar, Card, ConfirmButton, Empty, Icon, Loaded, Notice, Page } from '../shared/ui.jsx';
+import { Bar, Part } from './parts.jsx';
+import { ToQuickBooks } from './work.jsx';
 
 const PROBLEMS = {
   reconnect: 'QuickBooks no longer accepts the connection. Please connect the company again.',
@@ -97,55 +100,63 @@ const NotSetUp = () => <p className="card-note">This needs the Intuit app of the
 /** The page "QuickBooks": all connected companies, and the state of the app at Intuit. */
 export function QuickBooks() {
   return (
-    <Loaded query={useApi('/quickbooks', { every: 60 })} title="QuickBooks">
-      {({ configured, environment, returnAddress, notices, connections }) => (
-        <Page title="QuickBooks" sub="The companies our client records are built on."
-          actions={<Link className="btn btn-rose" to="/clients/new">New client</Link>}>
-          <ConnectResult />
-          {configured && environment === 'sandbox' && <Notice>The connection runs in test mode: only the test companies of Intuit can be connected.</Notice>}
-          <div className="stack">
-          {!configured && (
-            <Card title="Set up the connection" className="card-narrow">
-              <p>The server does not have the keys of an Intuit app yet. Once, the owner does this:</p>
-              <ol className="steps">
-                <li>Sign in at <a href="https://developer.intuit.com/app/developer/dashboard" target="_blank" rel="noreferrer">developer.intuit.com</a> and create an app with the scope “Accounting”.</li>
-                <li>Under “Keys &amp; OAuth”, add this redirect URI exactly as it stands here:<input className="input" readOnly value={returnAddress} aria-label="Redirect URI" onFocus={(event) => event.target.select()} /></li>
-                <li>Store the client ID and the client secret on the server as QBO_CLIENT_ID and QBO_CLIENT_SECRET.</li>
-              </ol>
-            </Card>
-          )}
-          {configured && !notices.configured && notices.address && (
-            <Card title="Changes at once" className="card-narrow">
-              <p>Changes in QuickBooks arrive here within minutes while somebody works in the admin area. With “Webhooks” in the Intuit app they arrive at once, at any time. Enter this endpoint URL there and store the verifier token on the server as QBO_WEBHOOK_TOKEN:</p>
-              <input className="input" readOnly value={notices.address} aria-label="Endpoint URL" onFocus={(event) => event.target.select()} />
-            </Card>
-          )}
-          {(configured || connections.length > 0) && (
-            <Card title="Connected companies" aside={plural(connections.length, 'company', 'companies')}>
-              {connections.length ? (
-                <ul className="rows">
-                  {connections.map((item) => (
-                    <li className="row" key={item.client_id}>
-                      <span className="row-main">
-                        <strong><Link className="plain" to={`/clients/${item.client_id}`}>{item.name}</Link></strong>
-                        <span className="row-meta">{joined(item.is_firm && 'Our own company', item.company?.name !== item.name && item.company?.name, item.company?.currency, { sandbox: 'Test company of Intuit', sample: 'Test client with invented books' }[item.environment], item.archived && 'Archived')}</span>
-                        {item.sync_error && <span className="row-text">{PROBLEMS[item.sync_error]}</span>}
-                      </span>
-                      <span className="row-side">
-                        <span className={`state${item.sync_error ? ' state-new' : ''}`}>{item.sync_error ? 'Needs attention' : 'Connected'}</span>
-                        <span className="row-meta">{item.synced_at ? `Synced ${dateTime(item.synced_at)}` : 'No figures yet'}</span>
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              ) : <Empty>No company is connected yet. “New client” says how to connect one.</Empty>}
-            </Card>
-          )}
-          {connections.some((item) => item.environment !== 'sample') && <OwnCompany connections={connections.filter((item) => item.environment !== 'sample')} />}
-          </div>
-        </Page>
-      )}
+    <Loaded query={useApi('/quickbooks', { every: 60 })} title="QuickBooks" bare>
+      {({ configured, environment, returnAddress, notices, connections }) => {
+        const real = connections.filter((item) => item.environment !== 'sample');
+        return (
+          <Page title="QuickBooks" bare>
+            <Bar title="QuickBooks"><Link className="btn btn-rose" to="/clients/new">New client</Link></Bar>
+            <ConnectResult />
+            {connections.length ? (
+              <table className="table table-clients">
+                <thead><tr><th scope="col">Company</th><th scope="col">Country</th><th scope="col">Currency</th><th scope="col">Method</th><th scope="col">Last read</th><th scope="col">State</th><th scope="col"><span className="sr-only">In QuickBooks</span></th></tr></thead>
+                <tbody>{connections.map((item) => <Company key={item.client_id} item={item} />)}</tbody>
+              </table>
+            ) : <Empty>No company is connected yet. “New client” says how to connect one.</Empty>}
+            <div className="dash-sheet">
+              {configured && environment === 'sandbox' && <Part title="Test mode"><p>Only the test companies of Intuit can be connected at the moment. Real clients need the production keys of our app at Intuit.</p></Part>}
+              {!configured && (
+                <Part title="Set up the connection">
+                  <p>The server does not have the keys of an Intuit app yet. Once, the owner does this:</p>
+                  <ol className="steps">
+                    <li>Sign in at <a href="https://developer.intuit.com/app/developer/dashboard" target="_blank" rel="noreferrer">developer.intuit.com</a> and create an app with the scope “Accounting”.</li>
+                    <li>Under “Keys &amp; OAuth”, add this redirect URI exactly as it stands here:<input className="input" readOnly value={returnAddress} aria-label="Redirect URI" onFocus={(event) => event.target.select()} /></li>
+                    <li>Store the client ID and the client secret on the server as QBO_CLIENT_ID and QBO_CLIENT_SECRET.</li>
+                  </ol>
+                </Part>
+              )}
+              {real.length > 0 && <OwnCompany connections={real} />}
+              {configured && !notices.configured && notices.address && (
+                <Part title="Changes at once">
+                  <p>Changes in QuickBooks arrive here within minutes while somebody works in the admin area. With “Webhooks” in the Intuit app they arrive at once, at any time. Enter this endpoint URL there and store the verifier token on the server as QBO_WEBHOOK_TOKEN:</p>
+                  <input className="input" readOnly value={notices.address} aria-label="Endpoint URL" onFocus={(event) => event.target.select()} />
+                </Part>
+              )}
+            </div>
+          </Page>
+        );
+      }}
     </Loaded>
+  );
+}
+
+const KINDS = { sandbox: 'Test company of Intuit', sample: 'Test client with invented books' };
+
+function Company({ item }) {
+  const { company } = item;
+  return (
+    <tr>
+      <th scope="row">
+        <span className="cell-client"><Avatar name={item.name} />
+          <span><Link to={`/clients/${item.client_id}`}>{item.name}</Link><span className="row-meta">{joined(item.is_firm && 'Our own company', item.archived && 'Archived', KINDS[item.environment]) || company?.name}</span></span></span>
+      </th>
+      <td>{item.country && <span className="cell-place"><Flag country={item.country} />{COUNTRIES[item.country]}</span>}</td>
+      <td>{company?.currency}</td>
+      <td>{BASES[company?.basis]}</td>
+      <td><span className="row-meta">{item.synced_at ? brief(item.synced_at) : 'Not yet'}</span></td>
+      <td>{item.sync_error || item.status === 'expired' ? <span className="late">{PROBLEMS[item.sync_error] || PROBLEMS.reconnect}</span> : item.environment === 'sample' ? <span className="row-meta">Not in QuickBooks</span> : <span className="cell-ok"><Icon name="check" />Connected</span>}</td>
+      <td className="cell-client-link"><ToQuickBooks connection={item} path="homepage">Open in QuickBooks</ToQuickBooks></td>
+    </tr>
   );
 }
 
@@ -153,13 +164,13 @@ export function QuickBooks() {
 function OwnCompany({ connections }) {
   const save = useAction((client) => post('/quickbooks/firm', { client: client || null }));
   return (
-    <Card title="Our own company" className="card-narrow">
-      <p>Our invoices to clients are written in our own QuickBooks company. Choose it here, and each client page shows what we invoiced and what is not paid yet.</p>
-      <select className="input" aria-label="Our own company" value={connections.find((item) => item.is_firm)?.client_id || ''} disabled={save.busy} onChange={(event) => save.run(event.target.value)}>
+    <Part title="Our own company">
+      <p>We write our invoices to clients in our own QuickBooks company. Choose it here, and each client page shows what we invoiced and what is not paid yet.</p>
+      <select className="input input-short" aria-label="Our own company" value={connections.find((item) => item.is_firm)?.client_id || ''} disabled={save.busy} onChange={(event) => save.run(event.target.value)}>
         <option value="">Not chosen yet</option>
         {connections.map((item) => <option key={item.client_id} value={item.client_id}>{item.name}</option>)}
       </select>
       {save.error && <Notice inline>{save.error}</Notice>}
-    </Card>
+    </Part>
   );
 }

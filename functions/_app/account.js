@@ -1,5 +1,5 @@
 // API both areas share: signing in and out, setting a password with a one-time link, own settings.
-import { PASSWORD_MAX, auditEntry, changePassword, findLink, passwordProblem, redeemLink, signIn, signOut } from './auth.js';
+import { IDLE_HOURS, PASSWORD_MAX, auditEntry, changePassword, findLink, passwordProblem, redeemLink, signIn, signOut } from './auth.js';
 import { EMAIL, HttpError, json, line, readJson } from './http.js';
 
 const WAIT = 'Too many wrong attempts. Please wait 15 minutes and try again.';
@@ -63,5 +63,22 @@ export async function accountPassword(ctx) {
   const changed = current && current.length <= PASSWORD_MAX ? await changePassword(ctx, current, password) : false;
   if (changed === 'locked') throw new HttpError(429, WAIT);
   if (!changed) throw new HttpError(422, 'The current password is not correct.');
+  return { ok: true };
+}
+
+/** Where the person is signed in at the moment. */
+export async function devices({ db, user }) {
+  const list = await db.query(
+    `SELECT (id = $2) AS here, created_at, last_seen_at, user_agent FROM portal.sessions
+     WHERE user_id = $1 AND expires_at > now() AND last_seen_at > now() - make_interval(hours => $3) ORDER BY (id = $2) DESC, last_seen_at DESC`, [user.id, user.sessionId, IDLE_HOURS]);
+  return { devices: list };
+}
+
+/** Signs the person out everywhere but here. */
+export async function devicesLeave({ db, user }) {
+  await db.batch([
+    ['DELETE FROM portal.sessions WHERE user_id = $1 AND id <> $2', [user.id, user.sessionId]],
+    auditEntry(user.id, 'sign_out', user.client_id, { others: true }),
+  ]);
   return { ok: true };
 }

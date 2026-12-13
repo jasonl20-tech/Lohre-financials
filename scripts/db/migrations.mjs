@@ -445,4 +445,19 @@ export const migrations = [
       'ALTER TABLE portal.qbo_connections ADD COLUMN content_at timestamptz NOT NULL DEFAULT now()',
     ],
   },
+  {
+    id: '015_growth',
+    statements: [
+      // Since when we do nothing for a client, so its fee no longer counts. The rates of the European Central Bank add up
+      // fees in different currencies: { EUR: 1, USD, GBP, AED }, each for one euro.
+      'ALTER TABLE portal.clients ADD COLUMN paused_at date',
+      "UPDATE portal.clients SET paused_at = current_date WHERE stage = 'paused'",
+      `CREATE TABLE portal.exchange_rates (
+         source text PRIMARY KEY,
+         day date NOT NULL,
+         rates jsonb NOT NULL,
+         read_at timestamptz NOT NULL
+       )`,
+    ],
+  },
 ];
