@@ -127,6 +127,26 @@ export async function withBooks(ctx, work) {
   }
 }
 
+const SHAPE = 1; // to be raised when a page keeps its data in another form than before
+/**
+ * What a page reads from QuickBooks, from our own copy as long as nothing has changed in the books. read() asks QuickBooks.
+ * Our own postings, a change that Intuit reports or that the check every minute finds, and "Sync" end the copy.
+ */
+export async function kept(ctx, page, read) {
+  const { db, params } = ctx;
+  const key = `${SHAPE} ${page}`;
+  const row = await db.one(`SELECT now() AS at, b.data FROM portal.qbo_connections q
+    LEFT JOIN portal.book_pages b ON b.client_id = q.client_id AND b.page = $2 AND b.read_at > greatest(q.content_at, q.changed_at)
+    WHERE q.client_id = $1 AND q.status = 'connected'`, [params.id, key]);
+  if (row?.data) return row.data;
+  const data = await read();
+  const copy = JSON.stringify(data);
+  // at is from before the books were read, so a change in the meantime ends the copy as well
+  if (row && copy.length < 8_000_000) ctx.waitUntil(db.query(`INSERT INTO portal.book_pages (client_id, page, data, read_at) VALUES ($1, $2, $3::jsonb, $4)
+    ON CONFLICT (client_id, page) DO UPDATE SET data = EXCLUDED.data, read_at = EXCLUDED.read_at WHERE book_pages.read_at < EXCLUDED.read_at`, [params.id, key, copy, row.at]).catch((error) => logError(`copy ${params.id}`, error)));
+  return data;
+}
+
 // ---------- What the pages show ----------
 const CONNECTION = `q.client_id, q.realm_id, q.environment, q.status, q.connected_at, q.synced_at, q.sync_error, q.company, q.balances, q.work,
   coalesce(q.sync_started_at > now() - interval '2 minutes', false) AS running, c.is_firm,
@@ -222,7 +242,7 @@ export async function callback(ctx) {
         ON CONFLICT (client_id) DO UPDATE SET realm_id = EXCLUDED.realm_id, environment = EXCLUDED.environment, status = 'connected', access_token = EXCLUDED.access_token,
           access_expires_at = EXCLUDED.access_expires_at, refresh_token = EXCLUDED.refresh_token, refresh_expires_at = EXCLUDED.refresh_expires_at,
           connected_by = EXCLUDED.connected_by, connected_at = now(), company = EXCLUDED.company, sync_error = NULL, attempted_at = NULL,
-          sync_started_at = NULL, full_read_at = NULL`,
+          sync_started_at = NULL, full_read_at = NULL, content_at = now()`,
         [clientId, realmId, app.environment, ...await sealTokens(env, realmId, tokens), user.id, JSON.stringify(company)]],
       auditEntry(user.id, 'quickbooks_connected', clientId, { realm: realmId }),
     ]);
@@ -279,12 +299,19 @@ async function readClient(ctx, clientId, all = false) {
      WHERE q.client_id = $1 AND c.id = q.client_id AND q.status = 'connected' AND q.environment IN ($2, 'sample') AND (q.sync_started_at IS NULL OR q.sync_started_at < now() - interval '2 minutes')
      RETURNING ${TOKENS}, c.books_from, c.is_firm, q.sync_started_at AS started,
        to_char((q.synced_at - interval '10 seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since,
-       (q.changed_at IS NOT NULL OR q.sync_error IS NOT NULL OR coalesce(q.full_read_at < now() - interval '12 hours', true)) AS due`, [clientId, settings(env)?.environment || 'sample']);
+       (q.changed_at IS NOT NULL OR coalesce(q.synced_at < now() - interval '29 days', true)) AS changed,
+       (q.sync_error IS NOT NULL OR coalesce(q.full_read_at < now() - interval '12 hours', true)) AS due`, [clientId, settings(env)?.environment || 'sample']);
   if (!row) return null;
   const realmId = row.realm_id;
   try {
     const { read } = openBooks(ctx, clientId, row);
-    if (!all && !row.due && !await hasChanged(read, row.since)) {
+    const changed = all || row.changed || await hasChanged(read, row.since);
+    if (changed) {
+      await db.batch([
+        ['UPDATE portal.qbo_connections SET content_at = $2 WHERE client_id = $1', [clientId, row.started]],
+        ['DELETE FROM portal.book_pages WHERE client_id = $1 AND read_at <= $2', [clientId, row.started]],
+      ]);
+    } else if (!row.due) {
       await db.query('UPDATE portal.qbo_connections SET synced_at = $2, sync_started_at = NULL WHERE client_id = $1', [clientId, row.started]);
       return false;
     }
@@ -307,8 +334,10 @@ async function readClient(ctx, clientId, all = false) {
         FROM jsonb_to_recordset($2::jsonb) AS m(month date, income numeric, cogs numeric, expenses numeric, other_income numeric, other_expenses numeric, net_income numeric)`,
         [clientId, JSON.stringify(months)]],
       takeOver(clientId, company),
+      // Some changes are never reported, such as a new VAT code. So the copies of the pages end with every full reading.
+      ['DELETE FROM portal.book_pages WHERE client_id = $1 AND read_at <= $2', [clientId, row.started]],
       // A change reported while we were reading may not be in these figures, so it stays marked
-      [`UPDATE portal.qbo_connections SET synced_at = $2, full_read_at = $2, sync_started_at = NULL, sync_error = NULL, changed_at = CASE WHEN changed_at > $2 THEN changed_at END,
+      [`UPDATE portal.qbo_connections SET synced_at = $2, full_read_at = $2, content_at = greatest(content_at, $2), sync_started_at = NULL, sync_error = NULL, changed_at = CASE WHEN changed_at > $2 THEN changed_at END,
           company = $3::jsonb, balances = $4::jsonb, work = $5::jsonb, accounts = $6::jsonb WHERE client_id = $1`,
         [clientId, row.started, JSON.stringify(company), JSON.stringify({ ...balances, ...largest(accounts, totals) }), JSON.stringify(work), JSON.stringify(accounts)]],
     ]);

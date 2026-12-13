@@ -209,12 +209,15 @@ export function sampleBooks(ledger, store) {
   }
 
   // ---------- Lists ----------
-  const rateRef = (tax) => ({ TaxRateDetail: [{ TaxRateRef: { value: tax.Id } }] });
+  // The codes of an invented company with VAT, and the one for services from abroad
+  const highest = Math.max(0, ...ledger.taxes.map((tax) => tax.rate));
+  const taxes = highest ? [...ledger.taxes, { Id: '90', Name: `${highest.toFixed(1)}% reverse charge`, rate: highest, reverse: true }] : ledger.taxes;
+  const rateRef = (tax) => ({ TaxRateDetail: [{ TaxRateRef: { value: tax.Id } }, ...(tax.reverse ? [{ TaxRateRef: { value: `-${tax.Id}` } }] : [])] });
   const LISTS = {
     Account: () => ledger.accounts.map((account) => ({ ...account, ...(account.Id === ledger.taxAccount && { AccountSubType: 'GlobalTaxPayable' }), CurrentBalance: moved(account, START, END) * (['Credit Card', 'Accounts Payable'].includes(account.AccountType) ? -1 : 1) })),
     Vendor: () => ledger.vendors, Customer: () => ledger.customers, Item: () => ledger.items, Attachable: () => ledger.files,
-    TaxCode: () => ledger.taxes.map((tax) => ({ Id: tax.Id, Name: tax.Name, PurchaseTaxRateList: rateRef(tax), SalesTaxRateList: rateRef(tax) })),
-    TaxRate: () => ledger.taxes.map((tax) => ({ Id: tax.Id, Name: tax.Name, RateValue: tax.rate })),
+    TaxCode: () => taxes.map((tax) => ({ Id: tax.Id, Name: tax.Name, PurchaseTaxRateList: rateRef(tax), SalesTaxRateList: rateRef(tax) })),
+    TaxRate: () => taxes.flatMap((tax) => [{ Id: tax.Id, Name: tax.Name, RateValue: tax.rate }, ...(tax.reverse ? [{ Id: `-${tax.Id}`, Name: tax.Name, RateValue: -tax.rate }] : [])]),
   };
   function search(text) {
     const kind = /from (\w+)/i.exec(text)[1];

@@ -430,4 +430,19 @@ export const migrations = [
       `CREATE INDEX bank_lines_open ON portal.bank_lines (client_id) WHERE txn IS NULL`,
     ],
   },
+  {
+    id: '014_book_pages',
+    statements: [
+      // What the accounting pages read from QuickBooks, for each client on its own. It is good as long as nothing has
+      // changed in the books since: content_at is when we last found out about a change.
+      `CREATE TABLE portal.book_pages (
+         client_id uuid NOT NULL REFERENCES portal.qbo_connections (client_id) ON DELETE CASCADE,
+         page text NOT NULL,
+         data jsonb NOT NULL,
+         read_at timestamptz NOT NULL,
+         PRIMARY KEY (client_id, page)
+       )`,
+      'ALTER TABLE portal.qbo_connections ADD COLUMN content_at timestamptz NOT NULL DEFAULT now()',
+    ],
+  },
 ];

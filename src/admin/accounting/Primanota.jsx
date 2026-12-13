@@ -4,7 +4,7 @@
 import { useEffect, useRef } from 'react';
 import { dayText, figure, plural } from '../../shared/format.js';
 import { Icon } from '../../shared/ui.jsx';
-import { cents, choicesFor, keyOf, numbered, placeOf, shownText } from './lines.js';
+import { cents, choicesFor, keyOf, numbered, placeOf, shownText, taxNameIn } from './lines.js';
 import { byNumber, isMoney, txnOf } from './parts.jsx';
 
 const isParked = (record) => /(^|:)(unposted|uncategori[sz]ed (income|expenses?|assets?)|ask my accountant)$/i.test(record.contra || '');
@@ -61,7 +61,7 @@ function Note({ row, data, isChosen, choose, files = [], clip }) {
       <td className="num">{row.no}</td>
       <td className="num">{figure(Math.abs(row.amount))}</td>
       <Side amount={row.amount} />
-      {data.vat && <td>{!item.open && data.taxes.find((code) => code.id === row.tax)?.name}</td>}
+      {data.vat && <td>{!item.open && taxNameIn(data, row.tax)}</td>}
       <td title={row.contra}>{!item.open ? row.contra : item.twin ? <span className="late">Double of {placeOf(item.twin, data.accounts)}, {dayText(item.twin.date)}</span> : !item.postable ? <span className="late">Partly posted</span>
         : proposal.parts[0].account && <span className="row-meta">{proposal.options.find((option) => option.value === proposal.parts[0].account)?.label}?</span>}</td>
       <td>{item.number}</td>

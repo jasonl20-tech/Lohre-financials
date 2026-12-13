@@ -8,7 +8,7 @@ import { refuse } from './clients.js';
 import { annotate, assign, linesIn, netOf, payWith, unpayWith } from './entries.js';
 import { HttpError, UUID, line, readJson } from './http.js';
 import { isParked, readLedger, readMoves, readPrimanota, readTaxes, readUnpaid, round } from './ledger.js';
-import { withBooks } from './quickbooks.js';
+import { kept, withBooks } from './quickbooks.js';
 
 const isMoney = (account) => ['Bank', 'Credit Card'].includes(account?.type);
 // What can be posted and corrected here. Everything else on a bank account, such as the payment of an invoice, has its own form.
@@ -49,13 +49,6 @@ const entriesIn = async (read, from, to) => (await Promise.all(POSTABLE.map(asyn
   return rows.map((row) => ({ ...row, txn: `${entity}/${row.Id}` }));
 }))).flat();
 
-/** The VAT code each account was used with most: { [account]: code }. */
-function usualTaxes(entries) {
-  const used = {};
-  for (const detail of entries.flatMap((row) => row.Line || []).map((row) => row[row.DetailType])) if (detail?.AccountRef && detail.TaxCodeRef) count(used[detail.AccountRef.value] ||= {}, detail.TaxCodeRef.value);
-  return Object.fromEntries(Object.entries(used).map(([account, codes]) => [account, mostOf(codes)[0]]));
-}
-
 /** The deposits that were posted here as the payment of an invoice: Map(transaction: number of the invoice). */
 const settledBy = async (ctx, txn = 'Deposit/%') => new Map((await ctx.db.query(
   `SELECT DISTINCT ON (detail->>'txn') detail->>'txn' AS txn, detail->>'to' AS posted FROM portal.audit_log
@@ -64,7 +57,11 @@ const settledBy = async (ctx, txn = 'Deposit/%') => new Map((await ctx.db.query(
 
 // ---------- The page ----------
 /** All lines of the bank and card accounts in a month, by account and date, those to be posted (open) and those that are, and all that can be chosen for them. */
-export const bank = (ctx) => withBooks(ctx, async ({ read, accounts: chart, currency, multicurrency, vat }) => {
+export async function bank(ctx) {
+  const data = await kept(ctx, `bank ${monthIn(ctx)}`, () => readBank(ctx));
+  return { ...data, files: await filesOf(ctx, data.items) };
+}
+const readBank = (ctx) => withBooks(ctx, async ({ read, accounts: chart, currency, multicurrency, vat }) => {
   const month = monthIn(ctx);
   const ids = chart.filter((entry) => isMoney(entry) && !entry.inactive).map((entry) => entry.id);
   const since = shiftMonth(monthOf(today()), -6);
@@ -119,16 +116,16 @@ export const bank = (ctx) => withBooks(ctx, async ({ read, accounts: chart, curr
   }).sort((a, b) => place.get(a.account_id) - place.get(b.account_id) || a.date.localeCompare(b.date));
   const invoices = list.some((item) => item.paid?.invoice || (item.open && item.postable && item.entity === 'Deposit')) ? (await readUnpaid(read, 'Invoice', today())).items : [];
   return {
-    currency, accounts: chart, vat, taxes, usual: usualTaxes(entries), items: list, invoices, files: await filesOf(ctx, items),
+    currency, accounts: chart, vat, taxes, items: list, invoices,
   };
 });
 
 /** Everything that is posted in a month, not only on the bank: { records, files }. */
-export const primanota = (ctx) => withBooks(ctx, async ({ read, accounts, multicurrency, vat }) => {
+export async function primanota(ctx) {
   const month = monthIn(ctx);
-  const records = await readPrimanota(read, accounts, month, endOf(month), { taxes: vat ? await readTaxes(read) : [], multicurrency });
+  const records = await kept(ctx, `primanota ${month}`, () => withBooks(ctx, async ({ read, accounts, multicurrency, vat }) => readPrimanota(read, accounts, month, endOf(month), { taxes: vat ? await readTaxes(read) : [], multicurrency })));
   return { records, files: await filesOf(ctx, records) };
-});
+}
 
 // ---------- Posting ----------
 /**
@@ -169,6 +166,11 @@ export async function post(ctx) {
       if (!lines.length || Math.abs(round(given.reduce((sum, part) => sum + Number(part.amount), 0) - before.total)) > (given.length > 1 && vat ? 0.02 : 0)) refuse(`The parts must add up to ${before.total.toFixed(2)}.`);
       return lines;
     });
+    // A code that QuickBooks works out in another way than we do would change what was paid. Then it is as it was before.
+    if (vat && Math.abs(round(Number(transaction.TotalAmt) - before.total)) > 0.05) {
+      await assign({ read, write }, { entity: form.entity, id, vat, set: { ...(hasNumber && { DocNumber: before.number || undefined }), ...(text !== null && { PrivateNote: before.text || undefined }) } }, () => before.lines.map((part) => ({ ...part, amount: netOf(part.amount, rateOf(part.tax)) })));
+      refuse(`With this VAT code QuickBooks comes to ${Number(transaction.TotalAmt).toFixed(2)} instead of ${before.total.toFixed(2)}, so nothing was changed. Please post this one in QuickBooks.`);
+    }
     const name = (transaction.EntityRef || transaction.Line?.[0]?.DepositLineDetail?.Entity)?.name || transaction.PrivateNote || form.entity;
     await ctx.db.batch([
       ...[...new Set(before.lines.map((part) => part.account))].map((account) => sorted(ctx.params.id, id, account, monthOf(transaction.TxnDate))),
@@ -187,7 +189,10 @@ const setText = (ctx, entity, id, text) => withBooks(ctx, async ({ read, write }
     if (client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed') refuse('The month of this transaction is closed. Open it again first.');
     before = found.PrivateNote || '';
   });
-  await ctx.db.query(...auditEntry(ctx.user.id, 'text_set', ctx.params.id, { txn: `${entity}/${id}`, name: before.slice(0, 200), to: text.slice(0, 200) }));
+  await ctx.db.batch([
+    ['UPDATE portal.qbo_connections SET changed_at = now() WHERE client_id = $1', [ctx.params.id]],
+    auditEntry(ctx.user.id, 'text_set', ctx.params.id, { txn: `${entity}/${id}`, name: before.slice(0, 200), to: text.slice(0, 200) }),
+  ]);
   return { entity, id, before: { text: before } };
 });
 

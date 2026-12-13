@@ -1,5 +1,5 @@
 // What the two lists of the posting page and the posting line know about a line of a bank account.
-import { exact, joined } from '../../shared/format.js';
+import { exact, figure, joined } from '../../shared/format.js';
 import { optionsOf } from './AccountField.jsx';
 import { unpostedIn } from './Feed.jsx';
 import { KINDS, accountName, byNumber, isCategory, titleOf, txnOf } from './parts.jsx';
@@ -9,7 +9,7 @@ export const cents = (value) => Math.round(value * 100) / 100;
 export const keyOf = (item) => `${txnOf(item)}/${item.account_id}`;
 
 /** What can be chosen for a line and what is proposed. */
-export function choicesFor(item, { accounts, taxes, usual, invoices, currency }) {
+export function choicesFor(item, { accounts, taxes, invoices, currency }) {
   const side = item.entity === 'Deposit' ? 'sales' : 'purchases';
   // Money that came in can be posted to a customer. As with a debtor in DATEV, the number of the open invoice settles it.
   const own = item.paid?.invoice && { ...item.paid, id: item.paid.invoice, amount: item.amount }; // the invoice it settles now
@@ -23,12 +23,11 @@ export function choicesFor(item, { accounts, taxes, usual, invoices, currency })
   const invoiceFor = (account) => { const list = unpaidOf(account); return list[0] && (list.length === 1 || list[0].amount === item.amount) ? list[0].id : ''; };
   // Those of this side, and those that stand for no VAT at all
   const codes = taxes.filter((code) => code[side] !== null || (code.purchases === null && code.sales === null));
-  const taxFor = (account) => (codes.some((code) => code.id === usual[account]) ? usual[account] : '');
   // What is in the books already is not to be posted a second time
   const account = own ? customerOf(own) : !item.open ? item.category_id : item.twin ? '' : fits ? customerOf(fits) : item.suggestion?.account || '';
   return {
     options: optionsOf(accounts.filter((entry) => !entry.inactive && isCategory(entry) && entry.id !== unpostedIn(accounts)?.id).sort(byNumber), customers, accounts.filter((entry) => !entry.inactive && entry.tax)),
-    codes, taxFor, unpaidOf, invoiceFor, parts: [{ key: 0, account, tax: item.open ? taxFor(account) : item.tax || '', invoice: fits ? fits.id : '', amount: '' }],
+    codes, side, unpaidOf, invoiceFor, parts: [{ key: 0, account, tax: (!item.open && item.tax) || '', invoice: fits ? fits.id : '', amount: '' }],
   };
 }
 export const CUSTOMER = 'customer:';
@@ -51,3 +50,28 @@ export const placeOf = (entry, accounts) => {
 };
 /** Some banks send no text; then the entry it doubles says who it was. */
 export const shownText = (item) => (!item.name && !item.memo && item.twin?.name ? joined(titleOf(item), item.twin.name) : textOf(item));
+
+// ---------- VAT ----------
+/** The percentage of a VAT code. Of a reverse charge it is what is owed and reclaimed. */
+export const percentOf = (code, side) => (side === 'purchases' && code.reverse) || code[side] || 0;
+/** Its name in QuickBooks, with the percentage if the name is without it. */
+export function taxName(code) {
+  const percent = code.reverse || code.purchases || code.sales;
+  return percent && !code.name.includes('%') ? `${percent}% ${code.name}` : code.name;
+}
+export const taxNameIn = ({ taxes }, id) => { const code = taxes.find((entry) => entry.id === id); return code && taxName(code); };
+/** When a code is the right one, in words; nothing where its name does not tell what it is. */
+export function taxHint(code, side) {
+  const buys = side === 'purchases';
+  if (buys && code.reverse) return `No VAT on the invoice, because the customer declares it, as with services from abroad. ${code.reverse}% is owed and at once reclaimed, as far as it may be.`;
+  if (code[side]) return buys ? `The invoice shows ${code[side]}% VAT, and it may be reclaimed.` : `Our client's invoice shows ${code[side]}% VAT, which is owed.`;
+  if (/no vat|out of scope/i.test(code.name)) return buys ? 'Not part of the VAT return, such as wages, fines and private money.' : 'Not part of the VAT return, such as loans and private money.';
+  if (/exempt/i.test(code.name)) return 'Exempt by law, such as certain financial services.';
+  return /zero|\bZR?\b/i.test(code.name) ? (buys ? 'The invoice shows 0% VAT.' : 'Sold at 0% VAT, such as exports.') : '';
+}
+/** What a VAT code does with an amount, the VAT being in it: "Net 182.83 + VAT 9.14". */
+export function vatText(code, amount, side) {
+  if (side === 'purchases' && code.reverse) return `${figure(cents((amount * code.reverse) / 100))} owed and reclaimed`;
+  const net = cents(amount / (1 + (code[side] || 0) / 100));
+  return code[side] ? `Net ${figure(net)} + VAT ${figure(cents(amount - net))}` : 'No VAT in it';
+}

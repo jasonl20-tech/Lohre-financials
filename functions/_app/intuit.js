@@ -122,10 +122,16 @@ export function companyAt(environment, realmId, accessToken) {
 // Everything that changes the figures we keep a copy of
 const WATCHED = ['Account', 'Bill', 'BillPayment', 'CreditMemo', 'Deposit', 'Invoice', 'JournalEntry', 'Payment', 'Purchase', 'RefundReceipt', 'SalesReceipt', 'Transfer', 'VendorCredit'];
 
-/** Whether anything in the books changed since a moment at most 30 days ago. One request instead of reading everything. */
+/**
+ * Whether anything in the books changed since a moment at most 30 days ago. One request instead of reading everything.
+ * Intuit's test companies have entries that were changed "next month". Those would count as new every time, so they are
+ * left out; a real change gives an entry the time of now.
+ */
 export async function hasChanged(read, since) {
   const { CDCResponse: parts = [] } = await read('cdc', { entities: WATCHED.join(','), changedSince: since });
-  return parts.some((part) => (part.QueryResponse || []).some((entry) => Object.values(entry).some((value) => Array.isArray(value) && value.length > 0)));
+  const tomorrow = Date.now() + 86_400_000;
+  const isNew = (found) => !(Date.parse(found?.MetaData?.LastUpdatedTime) > tomorrow);
+  return parts.some((part) => (part.QueryResponse || []).some((entry) => Object.values(entry).some((value) => Array.isArray(value) && value.some(isNew))));
 }
 
 /** Checks the signature of a change notice and returns the companies it is about. null: it is not from Intuit. */

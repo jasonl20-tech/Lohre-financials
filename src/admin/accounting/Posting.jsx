@@ -11,7 +11,8 @@ import { ToQuickBooks, lastDay } from '../work.jsx';
 import AccountField, { optionsOf } from './AccountField.jsx';
 import Feed, { unpostedIn } from './Feed.jsx';
 import Files from './Files.jsx';
-import { cents, choicesFor, isCustomer, keyOf, numbered, placeOf, shownText, CUSTOMER } from './lines.js';
+import { cents, choicesFor, isCustomer, keyOf, numbered, placeOf, shownText, taxNameIn, CUSTOMER } from './lines.js';
+import TaxField from './TaxField.jsx';
 import { KINDS, MonthPicker, Reading, Screen, Search, TYPES, accountName, isCategory, titleOf, txnOf, useClient, useMonth } from './parts.jsx';
 import AccountSheet, { ALL, AccountPicker, lineOf, sheetsOf, yearLabel, yearOf } from './Ledger.jsx';
 import Primanota, { rowsOf } from './Primanota.jsx';
@@ -124,9 +125,10 @@ function Lines({ address, data, closed, view, setView, children }) {
     if (next) setActive(keyOf(next));
     queries.invalidateQueries();
   }
-  const ready = items.filter((item) => isNext(item) && item.suggestion && (!vat || data.usual[item.suggestion.account]));
+  // With VAT every line needs a look at its invoice, so nothing is posted in one go
+  const ready = vat ? [] : items.filter((item) => isNext(item) && item.suggestion);
   const postAll = useAction(async () => {
-    for (const item of ready) turn(item, (await send(path, item, [{ account: item.suggestion.account, tax: data.usual[item.suggestion.account], amount: Math.abs(item.amount) }], data)).now);
+    for (const item of ready) turn(item, (await send(path, item, [{ account: item.suggestion.account, amount: Math.abs(item.amount) }], data)).now);
     tell(`${plural(ready.length, 'line')} posted.`);
   });
   const canSetUp = !unpostedIn(accounts) && !client.archived;
@@ -159,11 +161,11 @@ function Lines({ address, data, closed, view, setView, children }) {
           : isNote ? <Primanota rows={rows.slice(0, count)} data={data} active={active} choose={(item) => setActive(keyOf(item))} clip={setClipped} files={files} /> : (
             <table className={`sheet sheet-post${vat ? ' has-tax' : ''}`}>
               <thead><tr>
-                <th scope="col">Date</th><th scope="col" className="num">Amount</th><th scope="col">Account</th><th scope="col">Posted to</th>
-                <th scope="col"><span className="sr-only">Documents</span></th><th scope="col">Invoice no.</th><th scope="col">Text</th>{vat && <th scope="col">VAT</th>}
+                <th scope="col" className="col-date">Date</th><th scope="col" className="num col-amount">Amount</th><th scope="col" className="col-account">Account</th>{vat && <th scope="col" className="col-vat">VAT</th>}<th scope="col" className="col-place">Posted to</th>
+                <th scope="col" className="col-clip"><span className="sr-only">Documents</span></th><th scope="col" className="col-number">Invoice no.</th><th scope="col">Text</th>
               </tr></thead>
               <tbody>
-                {list.slice(0, count).map((item, index) => <Row key={keyOf(item)} item={item} data={data} isFirst={index > 0 && list[index - 1].account_id !== item.account_id} isChosen={keyOf(item) === active} question={questions.find((entry) => entry.txn === txnOf(item))} choose={() => setActive(keyOf(item))} files={files[txnOf(item)]} clip={item.entity && (() => setClipped(item))} />)}
+                {list.slice(0, count).map((item, index) => <Row key={keyOf(item)} item={item} data={data} isNext={index > 0 && list[index - 1].account_id !== item.account_id} isChosen={keyOf(item) === active} question={questions.find((entry) => entry.txn === txnOf(item))} choose={() => setActive(keyOf(item))} files={files[txnOf(item)]} clip={item.entity && (() => setClipped(item))} />)}
               </tbody>
             </table>
           )}
@@ -176,18 +178,21 @@ function Lines({ address, data, closed, view, setView, children }) {
   );
 }
 
-/** A line of the list. isFirst: the lines of another account begin with it. */
-function Row({ item, data, isChosen, isFirst, question, choose, files = [], clip }) {
+/** A line of the list. isNext: the lines of the next account begin with it, after some space. */
+function Row({ item, data, isChosen, isNext, question, choose, files = [], clip }) {
   const { accounts, currency, vat } = data;
   const row = useRef(null);
   useEffect(() => { if (isChosen) row.current.scrollIntoView({ block: 'nearest' }); }, [isChosen]);
   const own = accounts.find((account) => account.id === item.account_id);
   const proposal = item.open && !item.twin && item.postable ? choicesFor(item, data) : null;
   return (
-    <tr ref={row} className={[isChosen ? 'is-chosen' : !item.open && 'is-posted', isFirst && 'is-first'].filter(Boolean).join(' ') || undefined} onClick={choose}>
+    <>
+    {isNext && <tr className="post-gap" aria-hidden="true"><td colSpan={vat ? 8 : 7} /></tr>}
+    <tr ref={row} className={[isChosen ? 'is-chosen' : !item.open && 'is-posted', isNext && 'is-first'].filter(Boolean).join(' ') || undefined} onClick={choose}>
       <td>{dayText(item.date)}</td>
       <td className="num">{exact(item.amount, currency)}</td>
       <td>{own && numbered(own)}</td>
+      {vat && <td>{!item.open && taxNameIn(data, item.tax)}</td>}
       <td>
         {!item.open ? placeOf(item, accounts) : item.twin ? <span className="late">Double of {placeOf(item.twin, accounts)}, {dayText(item.twin.date)}</span> : !item.postable ? <span className="late">Partly posted</span>
           : proposal.parts[0].account && <span className="row-meta">{proposal.options.find((option) => option.value === proposal.parts[0].account)?.label}?</span>}
@@ -195,8 +200,8 @@ function Row({ item, data, isChosen, isFirst, question, choose, files = [], clip
       <td className="sheet-clips">{clip && <button type="button" className={files.length ? 'has-files' : undefined} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={(event) => { event.stopPropagation(); choose(); clip(); }}><Icon name="clip" /><span className="sr-only">{files.length ? plural(files.length, 'document') : 'Attach a document'}</span></button>}</td>
       <td>{item.number}</td>
       <td title={shownText(item)}><button type="button" aria-pressed={isChosen} onClick={choose}>{shownText(item)}</button>{!item.open && <span className="sr-only"> (posted)</span>}{question && <span className={question.answered ? 'late' : 'row-meta'}> {question.answered ? 'The client has answered' : 'The client was asked'}</span>}</td>
-      {vat && <td>{!item.open && data.taxes.find((code) => code.id === item.tax)?.name}</td>}
     </tr>
+    </>
   );
 }
 
@@ -214,7 +219,7 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
   const [number, setNumber] = useState(null);
   const [words, setWords] = useState(null);
   const [making, setMaking] = useState(null); // a new account for one of the parts: { key, name }
-  const { options, codes, taxFor, unpaidOf, invoiceFor, parts: before } = choicesFor(item, data);
+  const { options, codes, side, unpaidOf, invoiceFor, parts: before } = choicesFor(item, data);
   const parts = typed || before;
   const rest = cents(Math.abs(item.amount) - parts.slice(1).reduce((sum, part) => sum + amountIn(part.amount), 0)); // the first part takes what is left
   const set = (key, change) => setTyped(parts.map((part) => (part.key === key ? { ...part, ...change } : part)));
@@ -238,7 +243,7 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
   function enter() {
     if (isSame) { move(1); return; }
     if ((isPlaced || isComplete) && !off) { save.run(); return; }
-    [...line.current.querySelectorAll('[role="combobox"], .post-tax, .post-invoice, .post-amount')].find((field) => !field.value)?.focus();
+    [...line.current.querySelectorAll('[role="combobox"], .post-invoice, .post-amount')].find((field) => !field.value)?.focus();
   }
   const keys = (event) => { if (event.key === 'Enter') { event.preventDefault(); enter(); } };
   const own = accounts.find((account) => account.id === item.account_id);
@@ -252,14 +257,20 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
             : closed ? 'The month is closed. Open it again to change something.' : item.open ? 'It lies on several accounts. Post the rest under Details.' : `${KINDS[item.entity] || item.type}, entered in QuickBooks. Here only its text can be changed, the rest there.`)}
         </p>
       )}
-      {making && <NewAccount name={making.name} incoming={item.entity === 'Deposit'} close={() => setMaking(null)} made={(account) => { queries.setQueryData([address], (now) => now && { ...now, accounts: [...now.accounts.filter((entry) => entry.id !== account.id), account] }); set(making.key, { account: account.id, tax: '' }); setMaking(null); }} />}
-      <div className="post-fields post-names" aria-hidden="true"><span className="on-date">Date</span><span className="on-amount">Amount</span><span className="on-account">Account</span><span className="on-place">{isNote ? 'Contra account' : 'Post to'}</span><span className="on-file">Document</span><span className="on-number">Invoice no.</span><span className="on-text">Text</span>{vat && <span className="on-vat">VAT</span>}</div>
+      {making && <NewAccount name={making.name} incoming={item.entity === 'Deposit'} close={() => setMaking(null)} made={(account) => { queries.setQueryData([address], (now) => now && { ...now, accounts: [...now.accounts.filter((entry) => entry.id !== account.id), account] }); set(making.key, { account: account.id }); setMaking(null); }} />}
+      <div className="post-fields post-names" aria-hidden="true"><span className="on-date">Date</span><span className="on-amount">Amount</span><span className="on-account">Account</span>{vat && <span className="on-vat">VAT</span>}<span className="on-place">{isNote ? 'Contra account' : 'Post to'}</span><span className="on-file">Document</span><span className="on-number">Invoice no.</span><span className="on-text">Text</span></div>
       {parts.map((part, index) => (
         <div className="post-fields" key={part.key}>
           {!index && <span className="on-date">{dayText(item.date)}</span>}
           {index ? <input className="input num post-amount on-amount" aria-label="Amount" inputMode="decimal" autoComplete="off" value={part.amount} onChange={(event) => set(part.key, { amount: event.target.value })} onKeyDown={keys} /> : <strong className={`on-amount${rest > 0 ? '' : ' late'}`}>{isNote ? `${figure(isSplit ? rest : Math.abs(item.amount))} ${item.amount > 0 ? 'D' : 'C'}` : exact(isSplit ? rest * Math.sign(item.amount) : item.amount, currency)}</strong>}
           {!index && <span className="on-account" title={own && numbered(own)}>{own && numbered(own)}</span>}
-          <div className="on-place">{canEdit ? <AccountField label={`Account for ${titleOf(item)}`} options={isSplit ? options.filter((option) => !isCustomer(option.value)) : options} value={part.account} incoming={item.entity === 'Deposit'} disabled={off} onChange={(account) => set(part.key, { account, tax: taxFor(account), invoice: invoiceFor(account) })} onNew={(name) => setMaking({ key: part.key, name })} onEnter={enter} onMove={move} onTurn={turnTo} /> : <span title={placeOf(item, accounts)}>{placeOf(item, accounts)}</span>}</div>
+          {vat && (
+            <div className="on-vat">
+              {canEdit && (needsTax(part) || !part.account) ? <TaxField codes={codes} side={side} value={part.tax} amount={index ? amountIn(part.amount) : rest} disabled={off} onChange={(tax) => set(part.key, { tax })} onEnter={enter} onMove={move} onTurn={turnTo} />
+                : !canEdit && item.tax && <span>{taxNameIn(data, item.tax)}</span>}
+            </div>
+          )}
+          <div className="on-place">{canEdit ? <AccountField label={`Account for ${titleOf(item)}`} options={isSplit ? options.filter((option) => !isCustomer(option.value)) : options} value={part.account} incoming={item.entity === 'Deposit'} disabled={off} onChange={(account) => set(part.key, { account, invoice: invoiceFor(account) })} onNew={(name) => setMaking({ key: part.key, name })} onEnter={enter} onMove={move} onTurn={turnTo} /> : <span title={placeOf(item, accounts)}>{placeOf(item, accounts)}</span>}</div>
           {!index && (
             <>
               <button className={`on-file post-file${files.length ? ' has-files' : ''}`} type="button" disabled={!item.entity} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={clip}><Icon name="clip" />{files.length || 'Add'}</button>
@@ -268,7 +279,6 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
               {canRename ? <input className="input on-text" aria-label="Text" maxLength={1000} autoComplete="off" disabled={off} title={item.bank ? `Text of the bank: ${item.bank}` : undefined} value={words ?? shownText(item)} onChange={(event) => setWords(event.target.value)} onKeyDown={keys} /> : <span className="on-text" title={shownText(item)}>{shownText(item)}</span>}
             </>
           )}
-          {vat && (canEdit && (needsTax(part) || !part.account) ? <select className="input post-tax on-vat" aria-label="VAT" disabled={off} value={part.tax} onChange={(event) => set(part.key, { tax: event.target.value })} onKeyDown={keys}><option value="" />{codes.map((code) => <option key={code.id} value={code.id}>{code.name}</option>)}</select> : <span className="on-vat">{!canEdit && codes.find((code) => code.id === item.tax)?.name}</span>)}
           {index ? <button className="entry-remove on-act" type="button" aria-label="Remove this part" onClick={() => setTyped(parts.filter((entry) => entry.key !== part.key))}><Icon name="close" /></button> : (
             <div className="post-actions on-act">
               {canEdit && item.open && !isCustomer(parts[0].account) && <button className="btn-text btn-text-quiet" type="button" disabled={off} onClick={() => setTyped([...parts, { key: parts.at(-1).key + 1, account: '', tax: '', amount: '' }])}>Split</button>}

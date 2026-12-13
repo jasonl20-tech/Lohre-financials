@@ -266,13 +266,17 @@ export async function readPrimanota(read, accounts, from, to, { taxes, multicurr
     const [net, tax] = [sum(nets), sum(others.filter(isTax))];
     const rateOf = (code) => code[SALES.includes(own.entity) ? 'sales' : 'purchases'];
     const code = net && tax ? taxes.find((entry) => rateOf(entry) && Math.abs((net * rateOf(entry)) / 100 - tax) <= 0.02) : null;
+    // A reverse charge stands on the VAT account twice, as owed and as reclaimed
+    const twice = Math.max(0, ...others.filter(isTax).map((item) => Math.abs(debit(item))));
+    const reversed = twice && !tax ? taxes.find((entry) => entry.reverse && Math.abs((Math.abs(net) * entry.reverse) / 100 - twice) <= 0.02) : null;
+    if (reversed) others = nets;
     if (code) {
       let rest = round(net + tax);
       others = nets.map((item, index) => { const gross = index === nets.length - 1 ? rest : round(debit(item) * (1 + rateOf(code) / 100)); rest = round(rest - gross); return { ...item, debit: gross, credit: 0 }; });
     }
     return others.map((item) => ({
       id: own.id, type: own.type, entity: own.entity, date: own.date, number: own.number, name: own.name || item.name, memo: item.memo || own.memo, amount: -debit(item),
-      account: own.account, account_id: own.account_id, contra: item.account, contra_id: item.account_id, tax: code?.id || null,
+      account: own.account, account_id: own.account_id, contra: item.account, contra_id: item.account_id, tax: (code || reversed)?.id || null,
     }));
   });
 }
@@ -471,12 +475,18 @@ export const readName = async (read, entity, id) => named([(await read(`${entity
 /** The products and services that can be on an invoice. Headings among them cannot. */
 export const readItems = async (read) => named((await all(read, 'Item')).filter((item) => item.Type !== 'Category'));
 
-/** The VAT codes with their rates in percent: [{ id, name, purchases, sales }]. null: the code has none on that side. */
+/**
+ * The VAT codes with their rates in percent: [{ id, name, purchases, sales, reverse }]. null: the code has none on that
+ * side. reverse: the rate of a reverse charge. The buyer owes this VAT and reclaims it at once, so such a code consists
+ * of two rates that take each other away, and nothing is added to what was paid.
+ */
 export async function readTaxes(read) {
   const [codes, rates] = await Promise.all([all(read, 'TaxCode'), all(read, 'TaxRate', '')]);
   const percent = new Map(rates.map((rate) => [String(rate.Id), Number(rate.RateValue) || 0]));
-  const rateOf = (list) => (list?.TaxRateDetail?.length ? list.TaxRateDetail.reduce((sum, entry) => sum + (percent.get(String(entry.TaxRateRef?.value)) || 0), 0) : null);
-  return codes.map((code) => ({ id: String(code.Id), name: text(code.Name, 100), purchases: rateOf(code.PurchaseTaxRateList), sales: rateOf(code.SalesTaxRateList) }));
+  const ratesOf = (list) => (list?.TaxRateDetail || []).map((entry) => percent.get(String(entry.TaxRateRef?.value)) || 0);
+  const rateOf = (list) => (list?.TaxRateDetail?.length ? Math.max(0, round(ratesOf(list).reduce((sum, rate) => sum + rate, 0))) : null);
+  const reverseOf = (list) => (ratesOf(list).some((rate) => rate < 0) ? Math.max(...ratesOf(list).map(Math.abs)) : null);
+  return codes.map((code) => ({ id: String(code.Id), name: text(code.Name, 100), purchases: rateOf(code.PurchaseTaxRateList), sales: rateOf(code.SalesTaxRateList), reverse: reverseOf(code.PurchaseTaxRateList) }));
 }
 
 // ---------- Tax ----------

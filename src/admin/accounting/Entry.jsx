@@ -1,6 +1,7 @@
 // The form for an entry that a document belongs to: an expense, a bill, an invoice, money in, a transfer or a journal
 // entry. It is recorded in QuickBooks at once and can be taken back for a day.
 import { useId, useState } from 'react';
+import { taxName } from './lines.js';
 import { post, useAction, useApi } from '../../shared/api.js';
 import { exact, figure, joined } from '../../shared/format.js';
 import { Field, Icon, Notice } from '../../shared/ui.jsx';
@@ -122,7 +123,7 @@ function Line({ line, kind, accounts, items, codes, people, set, onRemove }) {
         </select>
       )}
       {field('text', 'Text', { maxLength: 1000, placeholder: 'What it was for' })}
-      {codes.length > 0 && <select className="input" aria-label="VAT" required value={line.tax} onChange={(event) => set({ tax: event.target.value })}><option value="">VAT</option>{codes.map((code) => <option key={code.id} value={code.id}>{code.name}</option>)}</select>}
+      {codes.length > 0 && <select className="input" aria-label="VAT" required value={line.tax} onChange={(event) => set({ tax: event.target.value })}><option value="">VAT</option>{codes.map((code) => <option key={code.id} value={code.id}>{taxName(code)}</option>)}</select>}
       {kind === 'journal' ? <>{amount('debit', 'Debit')}{amount('credit', 'Credit')}</> : field('amount', 'Amount', { inputMode: 'decimal', placeholder: codes.length ? 'With VAT' : 'Amount', required: true, className: 'input num' })}
       {onRemove ? <button className="entry-remove" type="button" aria-label="Remove this line" onClick={onRemove}><Icon name="close" /></button> : <span />}
       {people && <div className="entry-who"><NameField label={people.label} names={people} value={line.who} onChange={(who) => set({ who })} required /></div>}

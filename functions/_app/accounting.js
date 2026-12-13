@@ -7,7 +7,7 @@ import { amountOf, refuse } from './clients.js';
 import { recategorize } from './entries.js';
 import { HttpError, line, lines, readJson } from './http.js';
 import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readBalances, readEntry, readFilesOf, readJournal, readLedger, readTax, readTrade, round, sidesOf, tableOf } from './ledger.js';
-import { withBooks } from './quickbooks.js';
+import { kept, withBooks } from './quickbooks.js';
 
 const MONTH = /^20\d\d-(0[1-9]|1[0-2])-01$/;
 // Accounts that QuickBooks itself keeps from invoices, bills and the bank; nobody assigns a transaction to them by hand
@@ -122,9 +122,13 @@ export const sheet = (ctx) => withBooks(ctx, async ({ read, accounts: chart, cur
  * Every account in the financial year of a month at once: { from, to, opening: { [account]: what stood on it before,
  * debits positive }, items: [a line on an account, contra: the accounts on the other side of its transaction], files }.
  */
-export const ledger = (ctx) => withBooks(ctx, async ({ read, accounts: chart, multicurrency }) => {
+export async function ledger(ctx) {
   const client = await ctx.db.one('SELECT year_end FROM portal.clients WHERE id = $1', [ctx.params.id]);
-  const from = yearStart(monthIn(ctx), client.year_end);
+  const from = yearStart(monthIn(ctx), client?.year_end);
+  const data = await kept(ctx, `ledger ${from}`, () => readYear(ctx, from));
+  return { ...data, files: await filesOf(ctx, data.items) };
+}
+const readYear = (ctx, from) => withBooks(ctx, async ({ read, accounts: chart, multicurrency }) => {
   const to = endOf(shiftMonth(from, 11));
   const [{ items, opening }, balances] = await Promise.all([readLedger(read, { accounts: chart, ids: null, from, to, multicurrency, splits: false }), readBalances(read, endOf(shiftMonth(from, -1)))]);
   const transactions = Map.groupBy(items, txnOf);
@@ -140,7 +144,6 @@ export const ledger = (ctx) => withBooks(ctx, async ({ read, accounts: chart, mu
     from, to,
     opening: Object.fromEntries(chart.filter((account) => !isYearly(account.type)).map((account) => [account.id, round((opening[account.id] ?? balances[account.id] ?? 0) * (growsByDebit(account.type) ? 1 : -1))]).filter(([, value]) => value)),
     items: items.filter((item) => item.debit || item.credit).map((item) => ({ ...Object.fromEntries(['id', 'type', 'entity', 'date', 'number', 'name', 'memo', 'debit', 'credit', 'account', 'account_id'].map((key) => [key, item[key]])), contra: contraOf(item) })),
-    files: await filesOf(ctx, items),
   };
 });
 
