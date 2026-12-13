@@ -39,7 +39,7 @@ export default function TaxField({ codes, side, value, amount, onChange, onEnter
         <ul className="account-list tax-list" id={id} role="listbox" aria-label="VAT" ref={list}>
           {shown.map((code, index) => (
             <li key={code.id} id={`${id}-${index}`} role="option" aria-selected={index === at} onMouseDown={(event) => { event.preventDefault(); take(code); }} onMouseMove={() => index !== at && setAt(index)}>
-              <span>{percentOf(code, side)}%</span><strong>{taxName(code)}</strong><em>{taxHint(code, side)}</em>
+              <strong>{taxName(code)}</strong><em>{taxHint(code, side)}</em>
             </li>
           ))}
           {!shown.length && <li className="account-none">No VAT code fits</li>}

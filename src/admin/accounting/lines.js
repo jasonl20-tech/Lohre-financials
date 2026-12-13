@@ -82,11 +82,14 @@ export function taxName(code) {
 export const taxNameIn = ({ taxes }, id) => { const code = taxes.find((entry) => entry.id === id); return code && taxName(code); };
 // What a reverse charge is for, by the names QuickBooks gives the British codes
 const REVERSED = [[/\bRC SG\b/, 'Services from a supplier abroad.'], [/\bECS\b/, 'Services from a supplier in the EU.'], [/\bECG\b/, 'Goods from the EU to Northern Ireland.'], [/\bRC CIS\b/, 'Building services within the UK.'], [/\bRC MPCC/, 'Mobile phones and computer chips within the UK.']];
+const REVERSED_SALES = [[/\bECS\b/, 'Services sold to a business in the EU.'], [/\bECG\b/, 'Goods sold from Northern Ireland to a business in the EU.'], [/\bRC\b/, 'Reverse charge. No VAT on our client\'s invoice, because the customer declares it.']];
 /** When a code is the right one, in words; nothing where its name does not tell what it is. */
 export function taxHint(code, side) {
   const buys = side === 'purchases';
-  if (buys && code.reverse) return `${REVERSED.find(([name]) => name.test(code.name))?.[1] || 'Reverse charge.'} No VAT on the invoice, because the customer declares it: ${code.reverse}% is owed and at once reclaimed, as far as it may be.`;
+  if (buys && code.reverse) return `${REVERSED.find(([name]) => name.test(code.name))?.[1] || 'Reverse charge.'} No VAT on the invoice: ${code.reverse}% is owed and, if allowed, reclaimed.`;
   if (code[side]) return buys ? `The invoice shows ${code[side]}% VAT, and it may be reclaimed.` : `Our client's invoice shows ${code[side]}% VAT, which is owed.`;
+  const special = (buys ? REVERSED : REVERSED_SALES).find(([name]) => name.test(code.name))?.[1];
+  if (special) return buys ? `${special.slice(0, -1)}, at 0% VAT.` : special;
   if (/no vat|out of scope/i.test(code.name)) return buys ? 'Not part of the VAT return, such as wages, fines and private money.' : 'Not part of the VAT return, such as loans and private money.';
   if (/exempt/i.test(code.name)) return 'Exempt by law, such as certain financial services.';
   return /zero|\bZR?\b/i.test(code.name) ? (buys ? 'The invoice shows 0% VAT.' : 'Sold at 0% VAT, such as exports.') : '';

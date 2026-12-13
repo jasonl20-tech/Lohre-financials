@@ -53,7 +53,7 @@ export default function AccountField({ options, value, onChange, onNew, onEnter,
         <ul className="account-list" id={id} role="listbox" aria-label={label} ref={list}>
           {shown.map((option, index) => (
             <li key={option.value} className={option.value === NEW ? 'is-new' : undefined} id={`${id}-${index}`} role="option" aria-selected={index === at} onMouseDown={(event) => { event.preventDefault(); take(option); }} onMouseMove={() => index !== at && setAt(index)}>
-              {option.number !== undefined && <span>{option.number}</span>}<strong>{option.label}</strong>{option.value !== NEW && <em>{option.side || kindOf(option)}</em>}
+              {option.number && <span>{option.number}</span>}<strong>{option.label}</strong>{option.value !== NEW && <em>{option.side || kindOf(option)}</em>}
             </li>
           ))}
           {!shown.length && <li className="account-none">No account fits</li>}

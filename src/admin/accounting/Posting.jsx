@@ -5,9 +5,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { onSubmit, post, useAction, useApi } from '../../shared/api.js';
-import { CURRENCIES, brief, dayText, exact, figure, joined, money, monthLabel, plural } from '../../shared/format.js';
+import { CURRENCIES, brief, dateText, dayText, exact, figure, joined, money, monthLabel, plural } from '../../shared/format.js';
 import { ConfirmButton, Empty, Icon, Notice } from '../../shared/ui.jsx';
-import { ToQuickBooks, lastDay } from '../work.jsx';
+import { ToQuickBooks, inQuickBooks, lastDay } from '../work.jsx';
 import AccountField, { optionsOf } from './AccountField.jsx';
 import Feed, { unpostedIn } from './Feed.jsx';
 import Files from './Files.jsx';
@@ -323,7 +323,7 @@ const sum = (...values) => values.reduce((total, value) => total + Number(value)
 
 /** Locks a month that is posted. The client then sees its revenue and expenses in the portal. */
 function Closing({ left }) {
-  const { path, client, figures, periods, month, currency } = useClient();
+  const { path, client, connection, figures, periods, month, currency } = useClient();
   const entry = client.months.find((item) => item.month === month);
   const name = monthLabel(month, 'name');
   const found = figures.find((item) => item.month === month);
@@ -334,6 +334,10 @@ function Closing({ left }) {
   const open = useAction(() => post(`${path}/open`, { month }));
   if (!entry || entry.state === 'running') return null;
   const byUs = periods.some((item) => item.month === month && item.status === 'closed');
+  // Closing here does not lock QuickBooks, and it takes its closing date from nobody but an administrator there
+  const isLocked = (client.closed_through || '') >= lastDay(month);
+  const toLock = !isLocked && inQuickBooks(connection, 'homepage');
+  const alsoOpen = client.months.some((item) => item.month < month && item.state !== 'closed');
   return (
     <>
       {client.changed_months.includes(month) && entry.state === 'closed' && <span className="late">The figures of {name} were changed in QuickBooks after it was closed.</span>}
@@ -343,6 +347,7 @@ function Closing({ left }) {
       ) : (
         <>
           {client.changed_months.includes(month) && shown && <button className="btn btn-line" type="button" disabled={close.busy} onClick={() => close.run()}>Take over the new figures</button>}
+          {byUs && toLock && <ConfirmButton className="btn btn-line" question={`${name} is closed here, but QuickBooks still lets it be changed. Lock it there: the gear, Account and settings, Advanced, Accounting, Close the books. Enter ${dateText(lastDay(month))} and choose the option with the password. Then press Sync here.${alsoOpen ? ' Every month before it is locked too, and some of them are still open here.' : ''}`} confirm="Open QuickBooks" onConfirm={() => window.open(toLock, '_blank', 'noopener')}>Lock {name} in QuickBooks</ConfirmButton>}
           {byUs ? <ConfirmButton className="btn btn-line" question={`Open ${name} again? The client sees in the portal that it is being worked on.`} confirm="Open again" onConfirm={() => open.run()}>Open {name} again</ConfirmButton> : <span className="row-meta">{name} is closed in QuickBooks.</span>}
         </>
       )}
