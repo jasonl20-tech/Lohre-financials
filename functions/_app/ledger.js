@@ -1,0 +1,399 @@
+// What stands in the books of a QuickBooks Online company, made from Intuit's answers into what our pages show: the
+// company, its months, its accounts and their ledger, transactions, files and reports. read is that of companyAt in
+// intuit.js, or that of the test books in sample.js. Nothing is changed here (see entries.js).
+import { IntuitError } from './intuit.js';
+
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+export const text = (value, max) => String(value ?? '').trim().slice(0, max) || null;
+export const round = (value) => Math.round(value * 100) / 100 || 0;
+const numberOf = (cell) => Number(String(cell?.value ?? '').replace(/,/g, '')) || 0;
+
+function website(value) {
+  const address = text(value, 190);
+  const full = address && (/^https?:\/\//i.test(address) ? address : `https://${address}`);
+  return full && /^https?:\/\/[^\s/]+\.[^\s]+$/i.test(full) ? full : null;
+}
+
+/** Name, contact details and accounting settings of the company. */
+export async function readCompany(read, realmId) {
+  const { CompanyInfo: info = {} } = await read(`companyinfo/${realmId}`);
+  const { Preferences: preferences = {} } = await read('preferences').catch((error) => { if (error.code === 'reconnect') throw error; return {}; });
+  const place = info.CompanyAddr || info.LegalAddr || {};
+  const start = MONTHS.indexOf(info.FiscalYearStartMonth);
+  const country = text(info.Country, 2)?.toUpperCase() || null;
+  return {
+    name: text(info.CompanyName, 160),
+    legal_name: text(info.LegalName, 160),
+    country,
+    email: text(info.Email?.Address, 254),
+    phone: text(info.PrimaryPhone?.FreeFormNumber, 40),
+    website: website(info.WebAddr?.URI),
+    industry: text((info.NameValue || []).find((entry) => entry.Name === 'IndustryType')?.Value, 80),
+    location: text(place.City, 120),
+    address: text([place.Line1, place.Line2, [place.City, place.CountrySubDivisionCode, place.PostalCode].filter(Boolean).join(' ')].filter(Boolean).join('\n'), 400),
+    currency: text(preferences.CurrencyPrefs?.HomeCurrency?.value, 3),
+    // Such a company calls the amounts in its ledger differently
+    multicurrency: preferences.CurrencyPrefs?.MultiCurrencyEnabled === true,
+    // Outside the United States every line of a purchase or a sale then carries a VAT code
+    vat: preferences.TaxPrefs?.UsingSalesTax === true && country !== 'US',
+    basis: { Accrual: 'accrual', Cash: 'cash' }[preferences.ReportPrefs?.ReportBasis] || null,
+    // The financial year ends in the month before the one it starts in
+    year_end: start < 0 ? null : start || 12,
+    // Books up to this day are locked ("Close the books"). It can only be set in QuickBooks itself.
+    closed_through: text(preferences.AccountingInfoPrefs?.BookCloseDate, 10),
+  };
+}
+
+// ---------- Months ----------
+/** The twelve months up to a day, in two halves: Intuit advises at most six months per report. */
+export function reportRanges(until) {
+  const [year, month] = until.split('-').map(Number);
+  const months = Array.from({ length: 12 }, (_, index) => new Date(Date.UTC(year, month - 12 + index, 1)).toISOString().slice(0, 10));
+  const dayBefore = (date) => new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
+  return [{ months: months.slice(0, 6), end: dayBefore(months[6]) }, { months: months.slice(6), end: until }];
+}
+
+// The sections of a profit and loss statement. Intuit names them the same in every country and language.
+const SECTIONS = { income: 'Income', cogs: 'COGS', expenses: 'Expenses', other_income: 'OtherIncome', other_expenses: 'OtherExpenses', net_income: 'NetIncome' };
+
+function section(rows, group) {
+  for (const row of rows?.Row || []) {
+    const found = row.group === group ? row : section(row.Rows, group);
+    if (found) return found;
+  }
+  return null;
+}
+
+/** In which column of a report with one column per month each of these months stands. 0: the report has no figures. */
+function columnsOf(report, months) {
+  const columns = report.Columns?.Column || [];
+  const hasData = !(report.Header?.Option || []).some((option) => option.Name === 'NoReportData' && String(option.Value) === 'true');
+  const startOf = (column) => (column.MetaData || []).find((entry) => entry.Name === 'StartDate')?.Value?.slice(0, 7);
+  return months.map((month, index) => {
+    // The column says which month it is; without that, the columns follow the account names in order
+    let at = columns.findIndex((column) => startOf(column) === month.slice(0, 7));
+    if (at < 1 && !columns.some(startOf) && columns.length > months.length) at = index + 1;
+    if (at < 1 && hasData) throw new IntuitError('failed', `${report.Header?.ReportName} without a column for ${month}`);
+    return Math.max(at, 0);
+  });
+}
+
+/** One entry per month from a profit and loss report with a column for every month. */
+export function monthsOf(report, months) {
+  const places = columnsOf(report, months);
+  return months.map((month, index) => {
+    const entry = { month };
+    for (const [name, group] of Object.entries(SECTIONS)) entry[name] = places[index] ? numberOf(section(report.Rows, group)?.Summary?.ColData?.[places[index]]) : 0;
+    return entry;
+  });
+}
+
+const byMonth = (read, name, { months, end }) => read(`reports/${name}`, { start_date: months[0], end_date: end, summarize_column_by: 'Month' });
+
+export const readMonths = async (read, today) => (await Promise.all(
+  reportRanges(today).map(async (half) => monthsOf(await byMonth(read, 'ProfitAndLoss', half), half.months)))).flat();
+
+/** The amount of every account in each month of a report with one column per month: { [account]: [amount, …] }. */
+function valuesOf(report, months) {
+  const places = columnsOf(report, months);
+  const values = {};
+  const take = (cells) => { if (cells?.[0]?.id) values[cells[0].id] = places.map((at) => (at ? numberOf(cells[at]) : 0)); };
+  // An account with accounts below it stands in the header of its section
+  const walk = (rows) => { for (const row of rows?.Row || []) { take(row.Header?.ColData); take(row.ColData); walk(row.Rows); } };
+  walk(report.Rows);
+  return values;
+}
+
+/**
+ * All accounts over the twelve months up to a day: { months, values: { [account]: [amount, …] } }. For income and costs
+ * the amount is what came together in the month, for every other account what stood on it at the end of the month.
+ */
+export async function readAccountMonths(read, until) {
+  const halves = reportRanges(until);
+  const parts = await Promise.all(halves.map(async (half) => {
+    const [profit, balance] = await Promise.all(['ProfitAndLoss', 'BalanceSheet'].map((name) => byMonth(read, name, half)));
+    return { ...valuesOf(balance, half.months), ...valuesOf(profit, half.months) };
+  }));
+  const months = halves.flatMap((half) => half.months);
+  const values = {};
+  for (const id of new Set(parts.flatMap(Object.keys))) values[id] = parts.flatMap((part, index) => part[id] || halves[index].months.map(() => 0));
+  return { months, values };
+}
+
+// ---------- The ledger ----------
+/** Accounts that grow on the debit side. All others grow on the credit side. */
+const DEBIT = ['Bank', 'Accounts Receivable', 'Other Current Asset', 'Fixed Asset', 'Other Asset', 'Expense', 'Other Expense', 'Cost of Goods Sold'];
+export const growsByDebit = (type) => DEBIT.includes(type);
+/** Accounts that start every financial year at zero. */
+export const isYearly = (type) => ['Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense'].includes(type);
+
+// What the amounts are called in a ledger report. A company with several currencies has them in its home currency.
+const AMOUNTS = { debit: 'debt_amt', credit: 'credit_amt', amount: 'subt_nat_amount', balance: 'rbal_nat_amount' };
+const HOME_AMOUNTS = { debit: 'debt_home_amt', credit: 'credit_home_amt', amount: 'subt_nat_home_amount', balance: 'rbal_nat_home_amount' };
+
+// The kinds of transactions: what they are called in the API, and by what names reports know them
+const KINDS = {
+  Purchase: ['Expense', 'Cash Expense', 'Credit Card Expense', 'Credit Card Credit', 'Expenditure', 'Check', 'Cheque'],
+  Bill: ['Bill'], BillPayment: ['Bill Payment', 'Bill Payment (Check)', 'Bill Payment (Cheque)', 'Bill Payment (Credit Card)'], VendorCredit: ['Vendor Credit', 'Supplier Credit'],
+  Invoice: ['Invoice'], Payment: ['Payment'], SalesReceipt: ['Sales Receipt'], CreditMemo: ['Credit Memo', 'Credit Note'], RefundReceipt: ['Refund', 'Refund Receipt'],
+  Deposit: ['Deposit'], Transfer: ['Transfer'], JournalEntry: ['Journal Entry', 'Journal'],
+};
+const ENTITIES = Object.fromEntries(Object.entries(KINDS).flatMap(([entity, names]) => names.map((name) => [name, entity])));
+export const entityOf = (type) => ENTITIES[type] || null;
+/** Any spelling of a kind as we write it, or null: "invoice" becomes "Invoice". */
+export const entityNamed = (name) => Object.keys(KINDS).find((entity) => entity.toLowerCase() === String(name).toLowerCase()) || null;
+/** Whose lines lie on accounts we can change. The others, such as invoices, take theirs from a product. */
+export const isChangeable = (entity) => ['Purchase', 'Bill', 'VendorCredit', 'Deposit', 'JournalEntry'].includes(entity);
+
+// What the ledger writes when an entry has more than one account on its other side. With VAT that is nearly always so.
+const SPLIT = '-Split-';
+
+/** Finds out from the transactions themselves which accounts stand behind "-Split-". The tax does not count as one. */
+async function nameSplits(read, accounts, items, from, to) {
+  const open = items.filter((item) => item.category === SPLIT);
+  const found = new Map();
+  await Promise.all([...new Set(open.filter((item) => item.changeable).map((item) => item.entity))].map(async (entity) => {
+    const { QueryResponse: answer } = await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${to}' maxresults 1000` });
+    for (const entry of answer?.[entity] || []) found.set(`${entity}/${entry.Id}`, [...new Set((entry.Line || []).map((line) => line[line.DetailType]?.AccountRef?.value))]);
+  }));
+  for (const item of open) {
+    const others = accounts.filter((account) => account.id !== item.account_id && found.get(`${item.entity}/${item.id}`)?.includes(account.id));
+    item.category = others.length === 1 ? others[0].name : null;
+    item.category_id = others.length === 1 ? others[0].id : null;
+    if (others.length !== 1) item.categories = others.map((account) => account.name);
+  }
+}
+
+/**
+ * The ledger of some accounts between two days, the oldest entry first: { items, opening }.
+ * items: category is the other side of the entry. An entry over several accounts has none, but categories with their names.
+ *        amount is positive when money came in and negative when it went out, whatever kind the account is of.
+ * opening: { [account]: what stood on it before the first day }. Income and cost accounts have none.
+ */
+export async function readLedger(read, { accounts, ids, from, to, multicurrency = false }) {
+  if (!ids.length) return { items: [], opening: {} };
+  const names = multicurrency ? HOME_AMOUNTS : AMOUNTS;
+  const report = await read('reports/GeneralLedger', {
+    start_date: from, end_date: to, account: ids.join(','), columns: ['tx_date', 'txn_type', 'doc_num', 'name', 'memo', 'split_acc', 'is_cleared', ...Object.values(names)].join(','),
+  });
+  const keys = (report.Columns?.Column || []).map((column) => (column.MetaData || []).find((entry) => entry.Name === 'ColKey')?.Value || column.ColType);
+  const types = new Map(accounts.map((account) => [account.id, account.type]));
+  const items = [];
+  const opening = {};
+  const walk = (rows, account) => {
+    for (const row of rows?.Row || []) {
+      const cell = (key) => row.ColData?.[keys.indexOf(key)];
+      const type = text(cell('txn_type')?.value, 40);
+      if (type) {
+        const grown = numberOf(cell(names.amount));
+        const kind = types.get(account.id);
+        const value = growsByDebit(kind) ? grown : -grown; // as a debit
+        const debit = numberOf(cell(names.debit));
+        const credit = numberOf(cell(names.credit));
+        const split = cell('split_acc');
+        const entity = entityOf(type);
+        items.push({
+          id: text(cell('txn_type').id, 40), type, entity, changeable: isChangeable(entity), date: text(cell('tx_date')?.value, 10), number: text(cell('doc_num')?.value, 40),
+          name: text(cell('name')?.value, 120), memo: text(cell('memo')?.value, 200),
+          ...(debit || credit ? { debit, credit } : { debit: Math.max(value, 0), credit: Math.max(-value, 0) }),
+          // More on a bank or income account is money in, more on a cost or card account is money out
+          amount: (['Bank', 'Income', 'Other Income'].includes(kind) ? grown : -grown) || 0,
+          account: account.name, account_id: account.id, category: text(split?.value, 100), category_id: text(split?.id, 40),
+          reconciled: /^r/i.test(cell('is_cleared')?.value || ''),
+        });
+      } else if (row.ColData && account.id) opening[account.id] = numberOf(cell(names.balance)); // the row "Beginning Balance"
+      const head = row.Header?.ColData?.[0];
+      walk(row.Rows, head?.value ? { id: text(head.id, 40), name: text(head.value, 100) } : account);
+    }
+  };
+  walk(report.Rows, {});
+  await nameSplits(read, accounts, items, from, to);
+  return { items: items.sort((a, b) => String(a.date).localeCompare(String(b.date))), opening };
+}
+
+// The accounts on which QuickBooks and its users park what nobody has assigned yet
+const UNSORTED = /^(uncategori[sz]ed (income|expenses?|assets?)|ask my accountant)$/i;
+const isParked = (account) => UNSORTED.test(account.name.split(':').at(-1));
+
+/** Transactions between two days that still need a category, the latest first, with how many there are in each month. */
+export async function readUnsorted(read, accounts, from, to, multicurrency) {
+  const { items } = await readLedger(read, { accounts, ids: accounts.filter(isParked).map((account) => account.id), from, to, multicurrency });
+  const months = {};
+  for (const item of items) months[`${item.date?.slice(0, 7)}-01`] = (months[`${item.date?.slice(0, 7)}-01`] || 0) + 1;
+  return { count: items.length, months, items: items.reverse() };
+}
+
+/** Everything that moved on the bank and card accounts between two days, the latest first. */
+export const readMoves = async (read, accounts, from, to, multicurrency) => (await readLedger(read, {
+  accounts, ids: accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type)).map((account) => account.id), from, to, multicurrency,
+})).items.reverse();
+
+// ---------- What the books look like today ----------
+const BALANCES = { Bank: 'bank', 'Credit Card': 'cards', 'Accounts Receivable': 'receivables', 'Accounts Payable': 'payables' };
+const ASKED = 200; // entries read per list
+const KEPT = 50; // entries kept per list in our copy; the counts cover all that were read
+
+/** One part of the books that may be missing without losing the rest. */
+const optional = (part, promise) => promise.catch((error) => {
+  if (error.code !== 'failed') throw error;
+  console.error(`quickbooks ${part}: ${error.message}`);
+  return null;
+});
+
+/** Unpaid invoices ('Invoice') or bills ('Bill'), the longest due first. */
+export async function readUnpaid(read, entity, today, kept = ASKED) {
+  const rows = (await read('query', { query: `select * from ${entity} where Balance > '0' orderby DueDate maxresults ${ASKED}` })).QueryResponse?.[entity] || [];
+  return {
+    count: rows.length, more: rows.length === ASKED, overdue: rows.filter((row) => row.DueDate && row.DueDate < today).length,
+    items: rows.slice(0, kept).map((row) => ({
+      id: String(row.Id), number: text(row.DocNumber, 40), name: text((row.CustomerRef || row.VendorRef)?.name, 120),
+      date: text(row.TxnDate, 10), due: text(row.DueDate, 10), amount: Number(row.Balance) || 0, currency: text(row.CurrencyRef?.value, 3),
+    })),
+  };
+}
+
+/**
+ * accounts: the chart of accounts. inactive: no longer used; currency: only when it is not that of the company.
+ * balances: what is in the bank, what customers owe, what is owed to suppliers and on cards.
+ * work: what there is to do in the books since a day. A list that could not be read is null.
+ */
+export async function readBooks(read, today, company, since) {
+  const [answer, invoices, bills] = await Promise.all([
+    // Accounts that are no longer used still have figures in earlier months
+    read('query', { query: 'select * from Account where Active in (true, false) maxresults 1000' }),
+    optional('invoices', readUnpaid(read, 'Invoice', today, KEPT)),
+    optional('bills', readUnpaid(read, 'Bill', today, KEPT)),
+  ]);
+  const chart = answer.QueryResponse?.Account || [];
+  const isForeign = (account) => Boolean(company.currency && account.CurrencyRef?.value && account.CurrencyRef.value !== company.currency);
+  const accounts = chart.map((account) => ({
+    id: String(account.Id), number: text(account.AcctNum, 20), name: text(account.FullyQualifiedName || account.Name, 200) || '', type: account.AccountType,
+    ...(account.Active === false && { inactive: true }), ...(isForeign(account) && { currency: account.CurrencyRef.value }),
+  }));
+  const balances = { bank: 0, cards: 0, receivables: 0, payables: 0, accounts: [], foreign: false };
+  for (const account of chart) {
+    const kind = BALANCES[account.AccountType];
+    if (!kind) continue;
+    // QuickBooks shows what the company owes as a negative number
+    const amount = (Number(account.CurrentBalance) || 0) * (kind === 'cards' || kind === 'payables' ? -1 : 1) || 0;
+    // Accounts in another currency are listed but cannot be added up with the others
+    if (isForeign(account)) balances.foreign = true;
+    else balances[kind] = round(balances[kind] + amount);
+    if (kind === 'bank' || kind === 'cards') balances.accounts.push({ id: String(account.Id), name: text(account.Name, 100), kind, amount, currency: account.CurrencyRef?.value || company.currency });
+  }
+  const unsorted = await optional('transactions', readUnsorted(read, accounts, since, today, company.multicurrency));
+  return { accounts, balances, work: { unsorted: unsorted && { ...unsorted, items: unsorted.items.slice(0, KEPT) }, invoices, bills } };
+}
+
+// ---------- Single transactions and files ----------
+/** One transaction as Intuit keeps it. */
+export async function readEntry(read, entity, id) {
+  const { [entity]: entry } = await read(`${entity.toLowerCase()}/${id}`);
+  if (!entry) throw new IntuitError('missing', `${entity} ${id} came back empty`);
+  return entry;
+}
+
+/**
+ * What a transaction does to the accounts: [{ line, account_id, account, text, debit, credit }]. line: only where the
+ * account can be changed. taxName: what the tax is called there; the API does not say on which account it stands.
+ */
+export function sidesOf(entity, entry, accounts, taxName) {
+  const sides = [];
+  const add = (ref, amount, more) => {
+    if (!round(amount)) return;
+    const known = accounts.find((account) => account.id === ref?.value);
+    sides.push({ account_id: known?.id || null, account: known?.name || ref?.name || 'Undeposited funds', debit: round(Math.max(amount, 0)), credit: round(Math.max(-amount, 0)), ...more });
+  };
+  const ofType = (type, name) => ({ value: accounts.find((account) => account.type === type)?.id, name });
+  const receivable = entry.ARAccountRef || ofType('Accounts Receivable', 'Accounts receivable');
+  const payable = entry.APAccountRef || ofType('Accounts Payable', 'Accounts payable');
+  const total = Number(entry.TotalAmt ?? entry.Amount) || 0;
+  /** sign: 1 when the lines stand on the debit side, as costs do. */
+  const lines = (sign) => {
+    for (const line of entry.Line || []) {
+      const detail = line[line.DetailType];
+      if (!detail || line.DetailType === 'SubTotalLineDetail') continue;
+      const credit = detail.PostingType === 'Credit' || line.DetailType === 'DiscountLineDetail' ? -1 : 1;
+      const own = detail.AccountRef;
+      // The number of a product is not the number of an account
+      add(own || detail.ItemAccountRef || detail.DiscountAccountRef || (detail.ItemRef && { name: detail.ItemRef.name }), sign * credit * Number(line.Amount),
+        { text: text(line.Description, 200), line: own && isChangeable(entity) ? line.Id : null });
+    }
+    add({ name: taxName }, sign * Number(entry.TxnTaxDetail?.TotalTax || 0));
+  };
+  const refund = entry.Credit ? -1 : 1;
+  ({
+    Purchase: () => { lines(refund); add(entry.AccountRef, -refund * total); },
+    Bill: () => { lines(1); add(payable, -total); },
+    VendorCredit: () => { add(payable, total); lines(-1); },
+    BillPayment: () => { add(payable, total); add(entry.CheckPayment?.BankAccountRef || entry.CreditCardPayment?.CCAccountRef, -total); },
+    Invoice: () => { add(receivable, total); lines(-1); },
+    CreditMemo: () => { lines(1); add(receivable, -total); },
+    SalesReceipt: () => { add(entry.DepositToAccountRef, total); lines(-1); },
+    RefundReceipt: () => { lines(1); add(entry.DepositToAccountRef, -total); },
+    Payment: () => { add(entry.DepositToAccountRef, total); add(receivable, -total); },
+    Deposit: () => { add(entry.DepositToAccountRef, total); lines(-1); },
+    Transfer: () => { add(entry.ToAccountRef, total); add(entry.FromAccountRef, -total); },
+    JournalEntry: () => lines(1),
+  })[entity]();
+  return sides;
+}
+
+/** A file among the attachments of a company, with the transactions it belongs to. */
+export const fileOf = (file) => ({
+  id: String(file.Id), name: text(file.FileName, 200), type: text(file.ContentType, 100), size: Number(file.Size) || 0, sent_at: file.MetaData?.CreateTime || null,
+  entries: (file.AttachableRef || []).map(({ EntityRef: ref }) => ({ entity: entityNamed(ref?.type), id: String(ref?.value) })).filter((entry) => entry.entity),
+});
+const filesWhere = async (read, where) => ((await read('query', { query: `select * from Attachable where ${where} maxresults 1000` })).QueryResponse?.Attachable || [])
+  .filter((file) => file.FileName).map(fileOf);
+
+/** All files added since a day, the latest first. */
+export const readFiles = (read, since) => filesWhere(read, `MetaData.CreateTime >= '${since}' orderby MetaData.CreateTime desc`);
+/** The files of one transaction. */
+export const readFilesOf = (read, entity, id) => filesWhere(read, `AttachableRef.EntityRef.Type = '${entity}' and AttachableRef.EntityRef.value = '${id}'`);
+
+// ---------- What an entry can be made of ----------
+const all = async (read, entity, where = 'where Active = true ') => (await read('query', { query: `select * from ${entity} ${where}maxresults 1000` })).QueryResponse?.[entity] || [];
+const named = (list) => list.map((entry) => ({
+  id: String(entry.Id), name: text(entry.DisplayName || entry.FullyQualifiedName || entry.Name, 200), ...(entry.CurrencyRef?.value && { currency: entry.CurrencyRef.value }),
+})).filter((entry) => entry.name);
+
+/** The suppliers ('Vendor') or the customers ('Customer') of a company: [{ id, name, currency }]. */
+export const readNames = async (read, entity) => named(await all(read, entity));
+/** One of them, or null. */
+export const readName = async (read, entity, id) => named([(await read(`${entity.toLowerCase()}/${id}`))[entity]].filter(Boolean))[0] || null;
+/** The products and services that can be on an invoice. Headings among them cannot. */
+export const readItems = async (read) => named((await all(read, 'Item')).filter((item) => item.Type !== 'Category'));
+
+/** The VAT codes with their rates in percent: [{ id, name, purchases, sales }]. null: the code has none on that side. */
+export async function readTaxes(read) {
+  const [codes, rates] = await Promise.all([all(read, 'TaxCode'), all(read, 'TaxRate', '')]);
+  const percent = new Map(rates.map((rate) => [String(rate.Id), Number(rate.RateValue) || 0]));
+  const rateOf = (list) => (list?.TaxRateDetail?.length ? list.TaxRateDetail.reduce((sum, entry) => sum + (percent.get(String(entry.TaxRateRef?.value)) || 0), 0) : null);
+  return codes.map((code) => ({ id: String(code.Id), name: text(code.Name, 100), purchases: rateOf(code.PurchaseTaxRateList), sales: rateOf(code.SalesTaxRateList) }));
+}
+
+// ---------- Reports ----------
+/** What stood on an account at the end of a day. */
+export async function readBalance(read, accountId, day) {
+  const values = {};
+  const walk = (rows) => { for (const row of rows?.Row || []) { for (const cells of [row.Header?.ColData, row.ColData]) if (cells?.[0]?.id) values[cells[0].id] = numberOf(cells.at(-1)); walk(row.Rows); } };
+  walk((await read('reports/BalanceSheet', { start_date: day, end_date: day })).Rows);
+  return values[accountId] || 0;
+}
+
+/** A report as a plain table: { columns, rows: [{ kind: 'head' | 'line' | 'total', level, id, cells }] }. id: the account, customer or supplier of the row. */
+export function tableOf(report) {
+  const rows = [];
+  const add = (kind, level, data) => rows.push({ kind, level, id: data[0]?.id || null, cells: data.map((cell) => cell.value ?? '') });
+  const walk = (list, level) => {
+    for (const row of list?.Row || []) {
+      if (row.Header?.ColData) add('head', level, row.Header.ColData);
+      if (row.ColData) add('line', level, row.ColData);
+      walk(row.Rows, level + 1);
+      if (row.Summary?.ColData) add('total', level, row.Summary.ColData);
+    }
+  };
+  walk(report.Rows, 0);
+  return { columns: (report.Columns?.Column || []).map((column) => column.ColTitle || ''), basis: report.Header?.ReportBasis || null, currency: report.Header?.Currency || null, rows };
+}

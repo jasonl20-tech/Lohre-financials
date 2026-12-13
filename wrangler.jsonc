@@ -1,0 +1,7 @@
+{
+  // Cloudflare Pages: publishes dist/, which "npm run build" writes and which is committed. Passwords and keys are never kept here;
+  // DATABASE_URL is stored as a secret in the Pages project.
+  "name": "group-website",
+  "pages_build_output_dir": "./dist",
+  "compatibility_date": "2026-12-12"
+}

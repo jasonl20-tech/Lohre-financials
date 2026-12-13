@@ -1,0 +1,31 @@
+/* Font and colours of the website, the client portal and the admin area.
+   Inter 4.1 (SIL Open Font License), self-hosted: fonts load from this site only */
+@font-face {
+  font-family: "Inter";
+  src: url("/assets/fonts/InterVariable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+:root {
+  --ink: #2c2830;
+  --ink-2: #3a343f;
+  --ink-deep: #221e26;
+  --rose: #c4907e;
+  --rose-hover: #d3a493;
+  --rose-deep: #8a5a4a;
+  --rose-light: #e6c3b5;
+  --rose-tint: #f6ebe6;
+  --paper: #f6f4f2;
+  --white: #ffffff;
+  --line: #e4ddd8;
+  --line-strong: #cbc1bb;
+  --line-dark: rgba(255, 255, 255, 0.12);
+  --muted: #67606c;
+  --muted-dark: #bdb4bc;
+  --faded: rgba(44, 40, 48, 0.4);
+  --sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --radius: 6px;
+  --cut: 2.5rem;
+}

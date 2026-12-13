@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "include": [
+    "/.*",
+    "/",
+    "/contact",
+    "/api/*",
+    "/login",
+    "/login/*",
+    "/invite",
+    "/invite/*",
+    "/portal",
+    "/portal/*",
+    "/inquiries",
+    "/inquiries/*",
+    "/clients",
+    "/clients/*",
+    "/documents",
+    "/documents/*",
+    "/messages",
+    "/messages/*",
+    "/team",
+    "/team/*",
+    "/account",
+    "/account/*",
+    "/quickbooks",
+    "/quickbooks/*"
+  ],
+  "exclude": []
+}

@@ -3,9 +3,12 @@
 .env
 .env.*
 
-# Local tool folders and temporary build output
+# Installed packages and intermediate files. What the build writes (dist/ and functions/_app/assets.gen.js) IS
+# committed for now, because Cloudflare publishes it as it is: run "npm run build" before every commit.
+node_modules/
+.build/
+
+# Local tool folders
 .wrangler/
 .claude/
-_covers/
-node_modules/
 .DS_Store
