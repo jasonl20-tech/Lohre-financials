@@ -1,5 +1,5 @@
 // API for new entries: what there is to choose in the form, recording an entry in QuickBooks, and taking it back.
-import { NOT_A_CATEGORY } from './accounting.js';
+import { NOT_A_CATEGORY, accountAdded } from './accounting.js';
 import { auditEntry } from './auth.js';
 import { monthOf, shiftMonth, statesOf, today } from './books.js';
 import { amountOf, refuse } from './clients.js';
@@ -142,11 +142,7 @@ export async function accountAdd(ctx) {
     if (accounts.some((account) => account.name.toLowerCase() === name.toLowerCase())) refuse('There is already an account with this name.');
     if (number && accounts.some((account) => account.number === number && !account.inactive)) refuse('There is already an account with this number.');
     const made = await addAccount({ write }, { name, number, type, detail: asset || ACCOUNT_TYPES[type] }, form.request);
-    await ctx.db.batch([
-      // It can be used at once, before QuickBooks is read again
-      ['UPDATE portal.qbo_connections SET accounts = accounts || $2::jsonb, changed_at = now() WHERE client_id = $1 AND NOT accounts @> $3::jsonb', [ctx.params.id, JSON.stringify([made]), JSON.stringify([{ id: made.id }])]],
-      auditEntry(ctx.user.id, 'account_added', ctx.params.id, { account: made.id, name: made.name, type: made.type }),
-    ]);
+    await ctx.db.batch(accountAdded(ctx, made));
     return made;
   });
 }

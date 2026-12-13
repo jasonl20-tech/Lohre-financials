@@ -6,7 +6,7 @@ import { endOf, monthOf, shiftMonth, statesOf, today, yearStart } from './books.
 import { amountOf, refuse } from './clients.js';
 import { recategorize } from './entries.js';
 import { HttpError, line, lines, readJson } from './http.js';
-import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readBalances, readEntry, readFilesOf, readJournal, readLedger, readTax, readTrade, round, sidesOf, tableOf } from './ledger.js';
+import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readBalances, readEntry, readFilesOf, readJournal, readLedger, readTax, readTrade, round, sidesOf, tableOf, totalOf } from './ledger.js';
 import { kept, withBooks } from './quickbooks.js';
 
 const MONTH = /^20\d\d-(0[1-9]|1[0-2])-01$/;
@@ -155,7 +155,7 @@ export const entry = (ctx) => withBooks(ctx, async ({ read, accounts: chart, cur
   const [found, files, [client]] = await Promise.all([readEntry(read, entity, id), readFilesOf(read, entity, id), statesOf(ctx.db, ctx.params.id)]);
   return {
     entity, id, date: found.TxnDate, due: found.DueDate || null, number: found.DocNumber || null, name: (found.EntityRef || found.VendorRef || found.CustomerRef)?.name || null, memo: found.PrivateNote || null,
-    total: Number(found.TotalAmt ?? found.Amount) || 0, open: Number(found.Balance) || 0, currency: found.CurrencyRef?.value || currency, check: found.PaymentType === 'Check',
+    total: totalOf(found), open: Number(found.Balance) || 0, currency: found.CurrencyRef?.value || currency, check: found.PaymentType === 'Check',
     sides: sidesOf(entity, found, chart, vat ? 'VAT' : 'Sales tax'), files, accounts: chart,
     closed: client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed',
   };
@@ -177,6 +177,11 @@ export const trade = (ctx) => withBooks(ctx, async ({ read, accounts: chart, cur
   return { currency, today: today(), from, ...await readTrade(read, chart, side, from, today()) };
 });
 
+/** The statements that put a new account into our copy, so it can be used before QuickBooks is read again. */
+export const accountAdded = (ctx, made) => [
+  ['UPDATE portal.qbo_connections SET accounts = accounts || $2::jsonb, changed_at = now() WHERE client_id = $1 AND NOT accounts @> $3::jsonb', [ctx.params.id, JSON.stringify([made]), JSON.stringify([{ id: made.id }])]],
+  auditEntry(ctx.user.id, 'account_added', ctx.params.id, { account: made.id, name: made.name, type: made.type }),
+];
 /** The statement that takes a transaction off our copy of the list of those without a category. */
 export const sorted = (clientId, id, accountId, month) => [`UPDATE portal.qbo_connections q SET changed_at = now(), work = CASE WHEN jsonb_typeof(q.work->'unsorted') <> 'object' THEN q.work ELSE (
           SELECT jsonb_set(q.work, '{unsorted}', jsonb_build_object('items', found.rest, 'count', greatest(0, (q.work->'unsorted'->>'count')::int - found.gone),

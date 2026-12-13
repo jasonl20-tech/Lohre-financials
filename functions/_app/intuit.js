@@ -68,6 +68,9 @@ export async function revoke(app, token) {
 // ---------- Reading and writing ----------
 const FAULTS = { 5010: 'stale', 6200: 'closed', 6210: 'closed', 610: 'missing', 6240: 'taken' };
 
+// Intuit turns requests away when too many come at once. It has done nothing with them then, so they are sent again after a while.
+const PAUSES = [700, 1500, 3000, 5000];
+
 /**
  * One company:
  *   read(path, query)                e.g. read('companyinfo/123')
@@ -77,7 +80,7 @@ const FAULTS = { 5010: 'stale', 6200: 'closed', 6210: 'closed', 610: 'missing', 
  *   open(id)                         the content of such a file: { body, type }
  */
 export function companyAt(environment, realmId, accessToken) {
-  const send = async (path, query, body) => {
+  const send = async (path, query, body, turn = 0) => {
     const address = `${API[environment]}/v3/company/${realmId}/${path}?${new URLSearchParams({ ...query, minorversion: MINOR_VERSION })}`;
     const isForm = body instanceof FormData;
     const response = await fetch(address, {
@@ -86,6 +89,11 @@ export function companyAt(environment, realmId, accessToken) {
       body: isForm ? body : body && JSON.stringify(body),
       signal: AbortSignal.timeout(isForm ? 60_000 : 25_000),
     });
+    if (response.status === 429 && turn < PAUSES.length) {
+      await response.body?.cancel();
+      await new Promise((done) => { setTimeout(done, PAUSES[turn] + Math.random() * 500); });
+      return send(path, query, body, turn + 1);
+    }
     const data = await response.json().catch(() => ({}));
     const fault = data.Fault?.Error?.[0];
     if (response.ok && !fault) return data;

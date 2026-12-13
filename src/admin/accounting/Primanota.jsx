@@ -17,7 +17,7 @@ export function rowsOf(items, records, accounts) {
   const known = new Map(accounts.map((account) => [account.id, account]));
   const byTxn = Map.groupBy(records, txnOf);
   const bank = new Map(items.map((item) => [txnOf(item), item]));
-  const paid = new Set(items.map((item) => item.paid && `Payment/${item.paid.payment}`)); // it stands there with the money on the bank
+  const paid = new Set(items.map((item) => item.paid && `${item.entity === 'Purchase' ? 'BillPayment' : 'Payment'}/${item.paid.payment}`)); // it stands there with the money on the bank
   const rows = items.flatMap((item) => {
     const own = byTxn.get(txnOf(item)) || [];
     const isPlain = item.open || item.paid || (item.category_id && known.get(item.category_id)?.type !== 'Accounts Receivable') || !own.length || own.some(isParked);
@@ -64,7 +64,7 @@ function Note({ row, data, isChosen, choose, files = [], clip }) {
       {data.vat && <td>{!item.open && taxNameIn(data, row.tax)}</td>}
       <td title={row.contra}>{!item.open ? row.contra : item.twin ? <span className="late">Double of {placeOf(item.twin, data.accounts)}, {dayText(item.twin.date)}</span> : !item.postable ? <span className="late">Partly posted</span>
         : proposal.parts[0].account && <span className="row-meta">{proposal.options.find((option) => option.value === proposal.parts[0].account)?.label}?</span>}</td>
-      <td>{item.number}</td>
+      <td title={item.paid?.number || undefined}>{item.paid?.number || item.number}</td>
       <td>{dayText(item.date)}</td>
       <td title={account}>{account}</td>
       <td title={row.text}><button type="button" aria-pressed={isChosen} onClick={choose}>{row.text}</button></td>

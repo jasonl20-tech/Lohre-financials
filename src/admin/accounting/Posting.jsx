@@ -11,9 +11,9 @@ import { ToQuickBooks, lastDay } from '../work.jsx';
 import AccountField, { optionsOf } from './AccountField.jsx';
 import Feed, { unpostedIn } from './Feed.jsx';
 import Files from './Files.jsx';
-import { cents, choicesFor, isCustomer, keyOf, numbered, placeOf, shownText, taxNameIn, CUSTOMER } from './lines.js';
+import { cents, choicesFor, isPerson, keyOf, numbered, personIn, placeOf, shownText, taxNameIn, TRANSIT } from './lines.js';
 import TaxField from './TaxField.jsx';
-import { KINDS, MonthPicker, Reading, Screen, Search, TYPES, accountName, isCategory, titleOf, txnOf, useClient, useMonth } from './parts.jsx';
+import { KINDS, MonthPicker, Reading, Screen, Search, TYPES, accountName, isCategory, isTransit, titleOf, txnOf, useClient, useMonth } from './parts.jsx';
 import AccountSheet, { ALL, AccountPicker, lineOf, sheetsOf, yearLabel, yearOf } from './Ledger.jsx';
 import Primanota, { rowsOf } from './Primanota.jsx';
 
@@ -45,20 +45,21 @@ export default function Posting() {
 }
 
 // ---------- The list ----------
-/** Sends one line. parts: [{ account, tax, amount, invoice }]; number: that of the document, text: our own, both only where they were changed. Returns what to say, how to take it back, and what the line is now. */
+/** Sends one line. parts: [{ account, tax, amount, invoice }], invoice being the numbers of one or several; number: that of the document, text: our own, both only where they were changed. Returns what to say, how to take it back, and what the line is now. */
 async function send(path, item, parts, { accounts, currency }, { number, text } = {}) {
   // A payment is taken off its invoice first. The line is open again until it is posted anew.
   if (item.paid) await post(`${path}/bank`, { entity: item.entity, id: item.id, payment: item.paid.payment });
   const now = { open: false, postable: true, paid: null, twin: null, suggestion: null, tax: parts[0].tax, ...(number !== undefined && { number }), ...(text !== undefined && { memo: text || item.bank || null }) };
   const { invoice, ...first } = parts[0];
-  if (isCustomer(first.account)) {
+  if (isPerson(first.account)) {
+    const from = !item.open && !item.paid ? item.category_id : undefined; // the account it is posted to so far
     const noted = text !== undefined && await post(`${path}/bank`, { entity: item.entity, id: item.id, text });
-    const { back } = await post(`${path}/bank`, { request: crypto.randomUUID(), entity: item.entity, id: item.id, invoice });
-    const name = first.account.slice(CUSTOMER.length);
-    return { text: `Posted: ${titleOf(item)} to ${name}.`, undo: async () => { await post(`${path}/bank`, { entity: item.entity, id: item.id, ...back }); if (noted) await post(`${path}/bank`, { entity: item.entity, id: item.id, ...noted.before }); }, now: { ...now, postable: false, category_id: null, category: name, paid: { name, payment: back.payment } } };
+    const { back } = await post(`${path}/bank`, { request: crypto.randomUUID(), entity: item.entity, id: item.id, invoices: invoice.split(','), from });
+    const name = personIn(first.account);
+    return { text: `Posted: ${titleOf(item)} to ${name}.`, undo: async () => { await post(`${path}/bank`, { entity: item.entity, id: item.id, ...back }); if (from) await post(`${path}/bank`, { entity: item.entity, id: item.id, lines: [{ account: from, tax: item.tax, amount: Math.abs(item.amount) }] }); if (noted) await post(`${path}/bank`, { entity: item.entity, id: item.id, ...noted.before }); }, now: { ...now, postable: false, category_id: null, category: name, paid: { name, payment: back.payment } } };
   }
   const done = await post(`${path}/bank`, { entity: item.entity, id: item.id, lines: parts.map(({ account, tax, amount }) => ({ account, tax, amount })), number, text });
-  const names = parts.map((part) => accounts.find((account) => account.id === part.account).name);
+  const names = parts.map((part) => (part.account === TRANSIT ? 'Money in transit' : accounts.find((account) => account.id === part.account).name));
   return {
     text: `Posted: ${titleOf(item)} to ${names.length > 1 ? `${names.length} accounts` : accountName({ name: names[0] })}.${done.total !== done.expected ? ` QuickBooks made ${exact(done.total, currency)} of ${exact(done.expected, currency)}, because it rounds the VAT itself. Please correct the cent there.` : ''}`,
     undo: () => post(`${path}/bank`, { entity: done.entity, id: done.id, ...done.before }),
@@ -88,7 +89,7 @@ function Lines({ address, data, closed, view, setView, children }) {
   const ledger = useApi(`${path}/ledger?month=${year}`, { enabled: view.by === 'primanota' });
   const notes = useApi(`${path}/primanota?month=${month}`, { enabled: view.by === 'primanota' && !inSheets });
   const files = { ...ledger.data?.files, ...notes.data?.files, ...data.files };
-  const canEdit = (item) => !closed && item.postable && (item.open || item.paid?.invoice || isCategory(accounts.find((account) => account.id === item.category_id)));
+  const canEdit = (item) => !closed && item.postable && (item.open || item.paid?.invoices || [isCategory, isTransit].some((fits) => fits(accounts.find((account) => account.id === item.category_id))));
   const isNext = (item) => item.open && canEdit(item) && !item.twin;
   const [active, setActive] = useState(() => { const first = items.find((item) => txnOf(item) === view.txn) || items.find(isNext) || items[0]; return first && keyOf(first); });
   const [clipped, setClipped] = useState(null); // the line whose documents are open
@@ -172,7 +173,7 @@ function Lines({ address, data, closed, view, setView, children }) {
         {(inSheets ? entries : isNote ? rows : list).length > count && <p className="card-actions"><button className="btn btn-line" type="button" onClick={() => setCount(count + PAGE)}>Show more</button></p>}
       </div>
       {clipped && <Files key={keyOf(clipped)} item={clipped} price={exact(clipped.amount, data.currency)} files={files[txnOf(clipped)]} close={() => setClipped(null)} />}
-      {chosen && <PostingLine key={[keyOf(chosen), chosen.open, chosen.category_id, chosen.tax, chosen.number, chosen.memo, chosen.paid?.invoice].join(' ')} item={chosen} data={data} address={address} canEdit={canEdit(chosen)} closed={closed} disabled={postAll.busy} isNote={isNote} move={move} turnTo={inSheets ? turnTo : undefined} goTo={(item) => { setView({ ...view, txn: txnOf(item) }); choose(`${item.date.slice(0, 7)}-01`); }} files={files[txnOf(chosen)]}
+      {chosen && <PostingLine key={[keyOf(chosen), chosen.open, chosen.category_id, chosen.tax, chosen.number, chosen.memo, chosen.paid?.payment].join(' ')} item={chosen} data={data} address={address} canEdit={canEdit(chosen)} closed={closed} disabled={postAll.busy} isNote={isNote} move={move} turnTo={inSheets ? turnTo : undefined} goTo={(item) => { setView({ ...view, txn: txnOf(item) }); choose(`${item.date.slice(0, 7)}-01`); }} files={files[txnOf(chosen)]}
         clip={() => setClipped(chosen)} details={() => details(chosen)} posted={(now) => posted(chosen, now)} />}
     </section>
   );
@@ -198,7 +199,7 @@ function Row({ item, data, isChosen, isNext, question, choose, files = [], clip 
           : proposal.parts[0].account && <span className="row-meta">{proposal.options.find((option) => option.value === proposal.parts[0].account)?.label}?</span>}
       </td>
       <td className="sheet-clips">{clip && <button type="button" className={files.length ? 'has-files' : undefined} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={(event) => { event.stopPropagation(); choose(); clip(); }}><Icon name="clip" /><span className="sr-only">{files.length ? plural(files.length, 'document') : 'Attach a document'}</span></button>}</td>
-      <td>{item.number}</td>
+      <td title={item.paid?.number || undefined}>{item.paid?.number || item.number}</td>
       <td title={shownText(item)}><button type="button" aria-pressed={isChosen} onClick={choose}>{shownText(item)}</button>{!item.open && <span className="sr-only"> (posted)</span>}{question && <span className={question.answered ? 'late' : 'row-meta'}> {question.answered ? 'The client has answered' : 'The client was asked'}</span>}</td>
     </tr>
     </>
@@ -223,8 +224,8 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
   const parts = typed || before;
   const rest = cents(Math.abs(item.amount) - parts.slice(1).reduce((sum, part) => sum + amountIn(part.amount), 0)); // the first part takes what is left
   const set = (key, change) => setTyped(parts.map((part) => (part.key === key ? { ...part, ...change } : part)));
-  const needsTax = (part) => vat && !isCustomer(part.account) && isCategory(accounts.find((account) => account.id === part.account));
-  const isComplete = parts.every((part, index) => part.account && (!needsTax(part) || part.tax) && (!isCustomer(part.account) || part.invoice) && (index ? amountIn(part.amount) > 0 : rest > 0));
+  const needsTax = (part) => vat && !isPerson(part.account) && isCategory(accounts.find((account) => account.id === part.account));
+  const isComplete = parts.every((part, index) => part.account && (!needsTax(part) || part.tax) && (!isPerson(part.account) || part.invoice) && (index ? amountIn(part.amount) > 0 : rest > 0));
   const isSplit = parts.length > 1;
   const newNumber = number !== null && number.trim() !== (item.number || '') ? number.trim() : undefined;
   const newText = words !== null && words.trim() !== shownText(item) ? words.trim() : undefined;
@@ -270,18 +271,18 @@ function PostingLine({ item, data, address, canEdit, closed, disabled, isNote, m
                 : !canEdit && item.tax && <span>{taxNameIn(data, item.tax)}</span>}
             </div>
           )}
-          <div className="on-place">{canEdit ? <AccountField label={`Account for ${titleOf(item)}`} options={isSplit ? options.filter((option) => !isCustomer(option.value)) : options} value={part.account} incoming={item.entity === 'Deposit'} disabled={off} onChange={(account) => set(part.key, { account, invoice: invoiceFor(account) })} onNew={(name) => setMaking({ key: part.key, name })} onEnter={enter} onMove={move} onTurn={turnTo} /> : <span title={placeOf(item, accounts)}>{placeOf(item, accounts)}</span>}</div>
+          <div className="on-place">{canEdit ? <AccountField label={`Account for ${titleOf(item)}`} options={isSplit ? options.filter((option) => !isPerson(option.value) && (!vat || option.value !== TRANSIT)) : options} value={part.account} incoming={item.entity === 'Deposit'} disabled={off} onChange={(account) => set(part.key, { account, invoice: invoiceFor(account) })} onNew={(name) => setMaking({ key: part.key, name })} onEnter={enter} onMove={move} onTurn={turnTo} /> : <span title={placeOf(item, accounts)}>{placeOf(item, accounts)}</span>}</div>
           {!index && (
             <>
               <button className={`on-file post-file${files.length ? ' has-files' : ''}`} type="button" disabled={!item.entity} title={files.length ? files.map((file) => file.name).join(', ') : 'Attach a document'} onClick={clip}><Icon name="clip" />{files.length || 'Add'}</button>
-              {canEdit && isCustomer(part.account) ? <select className="input post-invoice on-number" aria-label="Open invoice" disabled={off} value={part.invoice} onChange={(event) => set(part.key, { invoice: event.target.value })} onKeyDown={keys}><option value="" />{unpaidOf(part.account).map((entry) => <option key={entry.id} value={entry.id}>{joined(entry.number || 'No number', `${exact(entry.amount, entry.currency || currency)} open`)}</option>)}</select>
-                : canEdit && item.entity === 'Purchase' ? <input className="input on-number" aria-label="Invoice number" maxLength={21} disabled={off} value={number ?? (item.number || '')} onChange={(event) => setNumber(event.target.value)} onKeyDown={keys} /> : <span className="on-number">{item.number}</span>}
+              {canEdit && isPerson(part.account) ? <select className="input post-invoice on-number" aria-label="Open invoice" title={unpaidOf(part.account).find((entry) => entry.value === part.invoice)?.label} disabled={off} value={part.invoice} onChange={(event) => set(part.key, { invoice: event.target.value })} onKeyDown={keys}><option value="" />{unpaidOf(part.account).map((entry) => <option key={entry.value} value={entry.value}>{entry.label}</option>)}</select>
+                : canEdit && item.entity === 'Purchase' ? <input className="input on-number" aria-label="Invoice number" maxLength={21} disabled={off} value={number ?? (item.number || '')} onChange={(event) => setNumber(event.target.value)} onKeyDown={keys} /> : <span className="on-number">{item.paid?.number || item.number}</span>}
               {canRename ? <input className="input on-text" aria-label="Text" maxLength={1000} autoComplete="off" disabled={off} title={item.bank ? `Text of the bank: ${item.bank}` : undefined} value={words ?? shownText(item)} onChange={(event) => setWords(event.target.value)} onKeyDown={keys} /> : <span className="on-text" title={shownText(item)}>{shownText(item)}</span>}
             </>
           )}
           {index ? <button className="entry-remove on-act" type="button" aria-label="Remove this part" onClick={() => setTyped(parts.filter((entry) => entry.key !== part.key))}><Icon name="close" /></button> : (
             <div className="post-actions on-act">
-              {canEdit && item.open && !isCustomer(parts[0].account) && <button className="btn-text btn-text-quiet" type="button" disabled={off} onClick={() => setTyped([...parts, { key: parts.at(-1).key + 1, account: '', tax: '', amount: '' }])}>Split</button>}
+              {canEdit && item.open && !isPerson(parts[0].account) && !(vat && parts[0].account === TRANSIT) && <button className="btn-text btn-text-quiet" type="button" disabled={off} onClick={() => setTyped([...parts, { key: parts.at(-1).key + 1, account: '', tax: '', amount: '' }])}>Split</button>}
               {item.entity && <button className="btn-text btn-text-quiet" type="button" onClick={details}>Details</button>}
               {(canEdit || canRename) && <button className="btn btn-ink" type="button" disabled={isSame || !(isPlaced || isComplete) || off} onClick={() => save.run()}>{save.busy ? 'Saving…' : item.open && canEdit ? 'Post' : 'Save'}</button>}
             </div>

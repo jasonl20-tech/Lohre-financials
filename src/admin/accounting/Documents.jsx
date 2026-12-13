@@ -9,7 +9,7 @@ import { Card, Empty, Icon, Notice } from '../../shared/ui.jsx';
 import { lastMonths } from '../work.jsx';
 import { ENTRY_KINDS, EntryForm } from './Entry.jsx';
 import { Preview, fitOf, isWaiting as isOpen } from './Files.jsx';
-import { AccountOptions, KINDS, Picks, Reading, Screen, Search, Txn, accountName, fileAt, titleOf, txnOf, useClient } from './parts.jsx';
+import { AccountOptions, KINDS, Picks, Reading, Screen, Search, Txn, accountName, fileAt, isMoney, titleOf, txnOf, useClient } from './parts.jsx';
 
 export default function Documents({ item }) {
   return /^\d+$/.test(item) ? <Document key={item} number={item} /> : <Lists show={item === 'all'} />;
@@ -17,17 +17,22 @@ export default function Documents({ item }) {
 
 // ---------- The lists ----------
 function Lists({ show }) {
-  const { path, at, client } = useClient();
+  const { path, at, client, tell } = useClient();
   const files = useApi(`${path}/documents`);
-  const [adding, setAdding] = useState(false);
+  const [adding, setAdding] = useState(''); // 'files' or 'entry'
   const waiting = files.data?.documents.filter(isOpen);
   return (
     <Screen title="Documents">
       <div className="client-bar">
         <Picks label="Lists" items={[[at('documents'), 'To assign', !show, waiting?.length], [at('documents/all'), 'All documents', Boolean(show)]]} />
-        {!client.archived && <button className="btn btn-line client-bar-end" type="button" onClick={() => setAdding(!adding)}>{adding ? 'Close' : <><Icon name="plus" />Add documents</>}</button>}
+        {!client.archived && (
+          <span className="client-bar-end post-bar">
+            {adding ? <button className="btn btn-line" type="button" onClick={() => setAdding('')}>Close</button> : <><button className="btn btn-line" type="button" onClick={() => setAdding('entry')}>Record without a document</button><button className="btn btn-line" type="button" onClick={() => setAdding('files')}><Icon name="plus" />Add documents</button></>}
+          </span>
+        )}
       </div>
-      {adding && <div className="screen-form"><Upload path={`${path}/documents`} onSent={() => files.refetch()} /></div>}
+      {adding === 'entry' && <Record next={(text, undo) => { setAdding(''); tell(text, undo); }} />}
+      {adding === 'files' && <div className="screen-form"><Upload path={`${path}/documents`} onSent={() => files.refetch()} /></div>}
       {!files.data ? <Reading query={files} /> : show ? <All files={files.data.documents} /> : <Waiting files={waiting} />}
     </Screen>
   );
@@ -199,13 +204,15 @@ function Attach({ file, next }) {
   );
 }
 
+/** Records an entry, with its document or without one. What was paid by bank or card comes from the bank, so it is only offered for a document. */
 function Record({ file, next }) {
-  const [kind, setKind] = useState(file.kind === 'invoice' ? 'invoice' : 'bill');
+  const [kind, setKind] = useState(!file ? 'journal' : file.kind === 'invoice' ? 'invoice' : 'bill');
+  const kinds = file ? ['bill', 'expense', 'refund', 'invoice', 'credit', 'deposit', 'journal'] : ['journal', 'bill', 'refund', 'invoice', 'credit'];
   return (
     <Card>
       <fieldset className="choices">
         <legend className="field-label">What is it?</legend>
-        {['bill', 'expense', 'invoice', 'deposit'].map((key) => <label className="choice" key={key}><input type="radio" name="entry" checked={key === kind} onChange={() => setKind(key)} /><span>{ENTRY_KINDS[key][0]}</span></label>)}
+        {kinds.map((key) => <label className="choice" key={key}><input type="radio" name="entry" checked={key === kind} onChange={() => setKind(key)} /><span>{ENTRY_KINDS[key][0]}</span></label>)}
       </fieldset>
       <EntryForm key={kind} kind={kind} document={file} onRecorded={next} />
     </Card>
@@ -218,7 +225,7 @@ function StatementForm({ file, save, next }) {
   const send = onSubmit(async ({ account, month: wanted }) => {
     if (await save.run({ account, month: wanted })) next(`${file.name} belongs to ${monthLabel(wanted)} now.`);
   });
-  const own = accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type) && !account.inactive);
+  const own = accounts.filter((account) => isMoney(account) && !account.inactive);
   return (
     <Card>
       <form className="form" onSubmit={send}>

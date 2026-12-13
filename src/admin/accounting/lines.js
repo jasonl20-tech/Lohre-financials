@@ -1,38 +1,58 @@
 // What the two lists of the posting page and the posting line know about a line of a bank account.
-import { exact, figure, joined } from '../../shared/format.js';
+import { dayText, exact, figure, joined } from '../../shared/format.js';
 import { optionsOf } from './AccountField.jsx';
 import { unpostedIn } from './Feed.jsx';
-import { KINDS, accountName, byNumber, isCategory, titleOf, txnOf } from './parts.jsx';
+import { KINDS, accountName, byNumber, isCategory, isMoney, isTransit, titleOf, txnOf } from './parts.jsx';
 
 export const cents = (value) => Math.round(value * 100) / 100;
 
 export const keyOf = (item) => `${txnOf(item)}/${item.account_id}`;
 
 /** What can be chosen for a line and what is proposed. */
-export function choicesFor(item, { accounts, taxes, invoices, currency }) {
+export function choicesFor(item, { accounts, taxes, invoices, bills, currency }) {
   const side = item.entity === 'Deposit' ? 'sales' : 'purchases';
-  // Money that came in can be posted to a customer. As with a debtor in DATEV, the number of the open invoice settles it.
-  const own = item.paid?.invoice && { ...item.paid, id: item.paid.invoice, amount: item.amount }; // the invoice it settles now
-  const unpaid = item.entity === 'Deposit' && (item.open || own) ? [...(own ? [own] : []), ...invoices.filter((entry) => entry.id !== own?.id)].filter((entry) => entry.name && entry.amount >= item.amount).sort((a, b) => (b.amount === item.amount) - (a.amount === item.amount)) : [];
-  const unpaidOf = (account) => unpaid.filter((entry) => customerOf(entry) === account);
-  const customers = [...new Set(unpaid.map(customerOf))].sort().map((value) => ({ value, label: value.slice(CUSTOMER.length), side: `Customer, ${exact(unpaidOf(value).reduce((sum, entry) => sum + entry.amount, 0), currency)} open` }));
+  const total = Math.abs(item.amount);
+  // Money that came in can be posted to a customer, money that went out to a supplier. As with a debtor or creditor in
+  // DATEV, the number of the open invoice settles it. What this line has settled already counts as open here.
+  const own = item.paid?.invoices || [];
+  const kind = item.entity === 'Deposit' ? 'customer' : 'supplier';
+  const documents = (item.entity === 'Deposit' ? invoices : item.entity === 'Purchase' && item.amount < 0 ? bills : null) || [];
+  const gone = own.filter(({ id }) => !documents.some((entry) => entry.id === id)).map((entry) => ({ ...entry, name: item.paid.name, number: own.length === 1 ? item.paid.number : null }));
+  const unpaid = (item.postable ? [...gone, ...documents.map((entry) => ({ ...entry, amount: cents(entry.amount + (own.find(({ id }) => id === entry.id)?.amount || 0)) }))] : []).filter((entry) => entry.name);
+  const who = (entry) => `${kind}:${entry.name}`;
+  const openOf = (person) => unpaid.filter((entry) => who(entry) === person);
+  const sumOf = (list) => cents(list.reduce((sum, entry) => sum + entry.amount, 0));
+  /** The invoices a person's money can go to: each one that is large enough, or several, the oldest first. value: their numbers. */
+  function unpaidOf(person) {
+    const list = openOf(person);
+    const name = (entry) => entry.number || (entry.date ? `of ${dayText(entry.date)}` : 'No number');
+    const single = list.filter((entry) => entry.amount >= total).sort((x, y) => (y.amount === total) - (x.amount === total)).map((entry) => ({ value: entry.id, amount: entry.amount, label: joined(name(entry), `${exact(entry.amount, entry.currency || currency)} open`) }));
+    const several = [];
+    for (const entry of list) if (sumOf(several) < total) several.push(entry);
+    return several.length > 1 && sumOf(several) >= total ? [...single, { value: several.map((entry) => entry.id).join(','), amount: sumOf(several), label: `${several.length} invoices, oldest first: ${several.map(name).join(', ')}` }] : single;
+  }
+  const people = [...new Set(unpaid.map(who))].filter((person) => sumOf(openOf(person)) >= total).sort()
+    .map((value) => ({ value, type: kind, label: personIn(value), side: `${kind === 'customer' ? 'Customer' : 'Supplier'}, ${exact(sumOf(openOf(value)), currency)} open` }));
   const words = `${item.name || ''} ${item.memo || ''}`.toLowerCase();
-  const same = unpaid.filter((entry) => entry.amount === item.amount);
-  const fits = own || same.find((entry) => (entry.number && words.includes(entry.number.toLowerCase())) || words.includes(entry.name.toLowerCase())) || (same.length === 1 && !item.suggestion && same[0]);
-  /** The invoice that is settled: the one with this amount, or the only one. */
-  const invoiceFor = (account) => { const list = unpaidOf(account); return list[0] && (list.length === 1 || list[0].amount === item.amount) ? list[0].id : ''; };
+  const same = item.open ? unpaid.filter((entry) => entry.amount === total) : [];
+  const fits = same.find((entry) => (entry.number && words.includes(entry.number.toLowerCase())) || words.includes(entry.name.toLowerCase())) || (same.length === 1 && !item.suggestion && same[0]);
+  /** The invoice that is settled: the one with this amount, or the only choice. */
+  const invoiceFor = (person) => { const list = isPerson(person) ? unpaidOf(person) : []; return list[0] && (list.length === 1 || list[0].amount === total) ? list[0].value : ''; };
   // Those of this side, and those that stand for no VAT at all
   const codes = taxes.filter((code) => code[side] !== null || (code.purchases === null && code.sales === null));
+  const placed = (id) => (isTransit(accounts.find((entry) => entry.id === id)) ? TRANSIT : id);
   // What is in the books already is not to be posted a second time
-  const account = own ? customerOf(own) : !item.open ? item.category_id : item.twin ? '' : fits ? customerOf(fits) : item.suggestion?.account || '';
+  const account = own.length ? `${kind}:${item.paid.name}` : !item.open ? placed(item.category_id) : item.twin ? '' : fits ? who(fits) : placed(item.suggestion?.account) || '';
+  const transit = { value: TRANSIT, type: TRANSIT, label: 'Money in transit', side: 'Transfer between own accounts', words: `transfer ${accounts.filter((entry) => isMoney(entry) && !entry.inactive).map(accountName).join(' ')}` };
   return {
-    options: optionsOf(accounts.filter((entry) => !entry.inactive && isCategory(entry) && entry.id !== unpostedIn(accounts)?.id).sort(byNumber), customers, accounts.filter((entry) => !entry.inactive && entry.tax)),
-    codes, side, unpaidOf, invoiceFor, parts: [{ key: 0, account, tax: (!item.open && item.tax) || '', invoice: fits ? fits.id : '', amount: '' }],
+    options: optionsOf(accounts.filter((entry) => !entry.inactive && isCategory(entry) && entry.id !== unpostedIn(accounts)?.id).sort(byNumber), [...people, transit], accounts.filter((entry) => !entry.inactive && entry.tax)),
+    codes, side, unpaidOf, invoiceFor, parts: [{ key: 0, account, tax: (!item.open && item.tax) || '', invoice: own.length ? own.map(({ id }) => id).join(',') : fits ? fits.id : '', amount: '' }],
   };
 }
-export const CUSTOMER = 'customer:';
-const customerOf = (invoice) => `${CUSTOMER}${invoice.name}`;
-export const isCustomer = (value) => value.startsWith(CUSTOMER);
+/** Stands for the account "Money in transit", also before it is there. */
+export const TRANSIT = 'transit';
+export const isPerson = (value) => /^(customer|supplier):/.test(value);
+export const personIn = (value) => value.slice(value.indexOf(':') + 1);
 export const numbered = (account) => joined(account.number, accountName(account)).replace(' · ', ' ');
 
 /** The text of the bank or our own, with the name if it is not in it. */

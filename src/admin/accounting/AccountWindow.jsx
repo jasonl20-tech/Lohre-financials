@@ -4,8 +4,8 @@ import { plural } from '../../shared/format.js';
 import { Icon } from '../../shared/ui.jsx';
 import { TYPES } from './parts.jsx';
 
-const HEADINGS = { customer: 'Customers', tax: 'Sales tax and VAT', 'Fixed Asset': 'Fixed assets', 'Other Current Asset': 'Current assets', 'Other Asset': 'Other assets' };
-const ORDER = ['customer', 'Expense', 'Cost of Goods Sold', 'Other Expense', 'Income', 'Other Income', 'Fixed Asset', 'Other Current Asset', 'Other Asset', 'Other Current Liability', 'Long Term Liability', 'Equity', 'tax'];
+const HEADINGS = { customer: 'Customers', supplier: 'Suppliers', transit: 'Between own accounts', tax: 'Sales tax and VAT', 'Fixed Asset': 'Fixed assets', 'Other Current Asset': 'Current assets', 'Other Asset': 'Other assets' };
+const ORDER = ['customer', 'supplier', 'transit', 'Expense', 'Cost of Goods Sold', 'Other Expense', 'Income', 'Other Income', 'Fixed Asset', 'Other Current Asset', 'Other Asset', 'Other Current Liability', 'Long Term Liability', 'Equity', 'tax'];
 
 /** options: those of optionsOf(); take(value) with the chosen one; onNew(name): what was searched for shall become an account. */
 export default function AccountWindow({ options, value, incoming, take, onNew, close }) {
@@ -13,9 +13,9 @@ export default function AccountWindow({ options, value, incoming, take, onNew, c
   const [text, setText] = useState('');
   useEffect(() => { dialog.current.showModal(); dialog.current.querySelector('[aria-current]')?.scrollIntoView({ block: 'center' }); }, []);
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
-  const found = options.filter((option) => words.every((word) => `${option.number || ''} ${option.label}`.toLowerCase().includes(word)));
-  const order = incoming ? [...ORDER.slice(0, 1), 'Income', 'Other Income', ...ORDER.slice(1).filter((type) => !type.includes('Income'))] : ORDER;
-  const kinds = order.map((type) => [type, found.filter((option) => (option.type || 'customer') === type)]).filter(([, list]) => list.length);
+  const found = options.filter((option) => words.every((word) => `${option.number || ''} ${option.label} ${option.words || ''}`.toLowerCase().includes(word)));
+  const order = incoming ? [...ORDER.slice(0, 3), 'Income', 'Other Income', ...ORDER.slice(3).filter((type) => !type.includes('Income'))] : ORDER;
+  const kinds = order.map((type) => [type, found.filter((option) => option.type === type)]).filter(([, list]) => list.length);
   const done = (work) => { dialog.current.close(); work(); };
   return (
     <dialog className="files accounts-window" ref={dialog} aria-label="Accounts" onClose={close} onClick={(event) => { if (event.target === dialog.current) dialog.current.close(); }}>

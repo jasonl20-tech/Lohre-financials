@@ -1,7 +1,7 @@
 // What we change in the books of a QuickBooks Online company: the category of a transaction, a new entry, and the
 // transactions a file belongs to. books are read and write of companyAt in intuit.js, or those of sample.js.
 import { IntuitError } from './intuit.js';
-import { fileOf, round } from './ledger.js';
+import { fileOf, round, totalOf } from './ledger.js';
 
 const ref = (value) => ({ value: String(value) });
 
@@ -62,12 +62,12 @@ export const assign = (books, { entity, id, vat, set }, linesOf) => change(books
   const Line = lines.map((line, index) => {
     const known = found.Line[index] || { Description: first.Description, DetailType: type, [type]: first[type] };
     // QuickBooks keeps the side of the tax on the line of a deposit for good. On the other side it has to be a new line.
-    const isOther = vat && type === 'DepositLineDetail' && known[type].TaxApplicableOn !== appliesTo(line.side);
+    const isOther = vat && type === 'DepositLineDetail' && line.tax && known[type].TaxApplicableOn !== appliesTo(line.side);
     const old = isOther ? { ...known, Id: undefined, LineNum: undefined } : known;
     // The amounts of the old tax would contradict the new one
-    return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined, ...(type === 'DepositLineDetail' && { TaxApplicableOn: appliesTo(line.side) }) }) } };
+    return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined, ...(type === 'DepositLineDetail' && { TaxApplicableOn: line.tax ? appliesTo(line.side) : undefined }) }) } };
   });
-  return { ...found, ...set, Line, ...(vat && { GlobalTaxCalculation: 'TaxExcluded', TxnTaxDetail: undefined }) };
+  return { ...found, ...set, Line, ...(vat && { GlobalTaxCalculation: lines.some((line) => line.tax) ? 'TaxExcluded' : 'NotApplicable', TxnTaxDetail: undefined }) };
 });
 
 // Without this QuickBooks takes the tax on a deposit for one on purchases, and it lands in the wrong box of the VAT return
@@ -92,20 +92,36 @@ export async function even(books, entity, made, gross) {
 /** Gives a transaction another text, and nothing else. check(transaction) may refuse. */
 export const annotate = (books, { entity, id, text }, check) => change(books, entity, id, (found) => { check(found); return { ...found, PrivateNote: text || undefined }; });
 
+/** An amount over open invoices or bills in their order, as the lines of a payment: on each of them up to what is open. */
+function settling(amount, open, type) {
+  let rest = Number(amount);
+  return open.map((document) => {
+    const part = Math.min(rest, Number(document.Balance));
+    rest = round(rest - part);
+    return { Amount: round(part), LinkedTxn: [{ TxnId: String(document.Id), TxnType: type }] };
+  }).filter((line) => line.Amount > 0);
+}
+/** A line of the bank and the open invoices or bills it shall pay. */
+async function withOpen({ read }, entity, id, type, numbers) {
+  const [money, ...open] = await Promise.all([[entity, id], ...numbers.map((number) => [type, number])].map(async ([kind, number]) => (await read(`${kind.toLowerCase()}/${number}`))[kind]));
+  if (!money || open.some((document) => !document)) throw new IntuitError('missing', `${entity} ${id} or ${type} ${numbers.join(', ')} came back empty`);
+  return [money, open];
+}
+
 /**
- * Takes a deposit as the payment of an invoice: the customer's payment is recorded and the deposit consists of it, so the
- * deposit stays the line of the bank. deposit and invoice are numbers. Returns the number of the payment.
+ * Takes a deposit as the payment of invoices of one customer: the customer's payment is recorded and the deposit consists
+ * of it, so the deposit stays the line of the bank. invoices: their numbers, the first is paid first. Returns the number
+ * of the payment.
  */
-export async function payWith(books, { deposit, invoice }, request, check) {
-  const { read, write } = books;
-  const [{ Deposit: money }, { Invoice: open }] = await Promise.all([read(`deposit/${deposit}`), read(`invoice/${invoice}`)]);
-  if (!money || !open) throw new IntuitError('missing', `Deposit ${deposit} or Invoice ${invoice} came back empty`);
+export async function payWith(books, { deposit, invoices }, request, check) {
+  const { write } = books;
+  const [money, open] = await withOpen(books, 'Deposit', deposit, 'Invoice', invoices);
   check(money, open);
   const text = money.PrivateNote || money.Line[0].Description;
   // Without an account QuickBooks keeps the payment among those that are still to be deposited
   const { Payment: paid } = await write('Payment', {
-    TxnDate: money.TxnDate, CustomerRef: ref(open.CustomerRef.value), TotalAmt: money.TotalAmt, ...(open.CurrencyRef && { CurrencyRef: ref(open.CurrencyRef.value) }), ...(text && { PrivateNote: text }),
-    Line: [{ Amount: money.TotalAmt, LinkedTxn: [{ TxnId: String(invoice), TxnType: 'Invoice' }] }],
+    TxnDate: money.TxnDate, CustomerRef: ref(open[0].CustomerRef.value), TotalAmt: money.TotalAmt, ...(open[0].CurrencyRef && { CurrencyRef: ref(open[0].CurrencyRef.value) }), ...(text && { PrivateNote: text }),
+    Line: settling(money.TotalAmt, open, 'Invoice'),
   }, { request });
   try {
     await change(books, 'Deposit', deposit, (found) => ({
@@ -126,6 +142,47 @@ export async function unpayWith(books, { deposit, payment, account }, check) {
     return { ...found, Line: [{ Amount: found.TotalAmt, ...(found.PrivateNote && { Description: found.PrivateNote }), DetailType: 'DepositLineDetail', DepositLineDetail: { AccountRef: ref(account) } }] };
   });
   await unrecord(books, 'Payment', payment);
+}
+
+// The number a payment to a supplier gets from us. It says which line of the bank it belongs to.
+const LINE_OF = 'Bank line ';
+/** The number of the expense from the bank that a payment to a supplier belongs to, or null. */
+export const lineOfPayment = (payment) => (payment.DocNumber?.startsWith(LINE_OF) ? payment.DocNumber.slice(LINE_OF.length) : null);
+/** An expense with all of its money on one account and without VAT. */
+const allOn = (found, account, vat) => ({
+  ...found, ...(vat && { GlobalTaxCalculation: 'NotApplicable' }), TxnTaxDetail: undefined,
+  Line: [{ Amount: found.TotalAmt, ...(found.Line[0].Description && { Description: found.Line[0].Description }), DetailType: 'AccountBasedExpenseLineDetail', AccountBasedExpenseLineDetail: { AccountRef: ref(account) } }],
+});
+
+/**
+ * Takes an expense from the bank as the payment of bills of one supplier: it goes to the account transit, and the bills
+ * are paid from there, so the expense stays the line of the bank. bills: their numbers, the first is paid first. Returns
+ * the number of the payment.
+ */
+export async function payBills(books, { purchase, bills, transit, vat }, request, check) {
+  const { write } = books;
+  const [money, open] = await withOpen(books, 'Purchase', purchase, 'Bill', bills);
+  check(money, open);
+  const text = money.PrivateNote || money.Line[0].Description;
+  const { BillPayment: paid } = await write('BillPayment', {
+    TxnDate: money.TxnDate, DocNumber: `${LINE_OF}${purchase}`, VendorRef: ref(open[0].VendorRef.value), ...(open[0].APAccountRef && { APAccountRef: ref(open[0].APAccountRef.value) }), TotalAmt: money.TotalAmt,
+    ...(open[0].CurrencyRef && { CurrencyRef: ref(open[0].CurrencyRef.value) }), ...(text && { PrivateNote: text }), PayType: 'Check', CheckPayment: { BankAccountRef: ref(transit) }, Line: settling(money.TotalAmt, open, 'Bill'),
+  }, { request });
+  try {
+    await change(books, 'Purchase', purchase, (found) => allOn(found, transit, vat));
+  } catch (error) {
+    await unrecord(books, 'BillPayment', paid.Id).catch((problem) => console.error(`payment ${paid.Id} is left over: ${problem.message}`));
+    throw error;
+  }
+  return String(paid.Id);
+}
+
+/** Takes payBills back: the expense is on the account again, and the bills are open. */
+export async function unpayBills(books, { purchase, payment, account, vat }, check) {
+  const { BillPayment: paid } = await books.read(`billpayment/${payment}`);
+  if (!paid || lineOfPayment(paid) !== String(purchase)) throw new IntuitError('stale', `Payment ${payment} does not belong to expense ${purchase}`);
+  await change(books, 'Purchase', purchase, (found) => { check(found); return allOn(found, account, vat); });
+  await unrecord(books, 'BillPayment', payment);
 }
 
 /** Attaches a file to a transaction, or takes it off again. Returns the file as fileOf describes it. */
@@ -209,7 +266,7 @@ export async function record(books, kind, entry, request, gross) {
   if (!made?.Id) throw new IntuitError('failed', `${entity} was not returned`);
   // It is recorded already, so a cent that cannot be put right is only told
   if (gross) made = await even(books, entity, made, gross).catch((error) => { console.error(`even ${entity}/${made.Id}: ${error.message}`); return made; });
-  return { entity, id: String(made.Id), total: Number(made.TotalAmt ?? made.Amount) || 0 };
+  return { entity, id: String(made.Id), total: totalOf(made) };
 }
 
 /** Deletes an entry. */

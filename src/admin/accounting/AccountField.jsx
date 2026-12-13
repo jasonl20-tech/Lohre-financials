@@ -8,7 +8,7 @@ import { accountName, kindOf } from './parts.jsx';
 const NEW = 'new';
 const nameOf = (option) => (option ? `${option.number ? `${option.number} ` : ''}${option.label}` : '');
 
-/** The accounts as options, in the order of their numbers. more: customers that stand before them, [{ value, label, side }]; locked: accounts that are only shown. */
+/** The accounts as options, in the order of their numbers. more: customers, suppliers and what else stands before them, [{ value, type, label, side, words }], words being what they are found by as well; locked: accounts that are only shown. */
 const optionOf = (account) => ({ value: account.id, number: account.number || '', label: accountName(account), type: account.type });
 export const optionsOf = (accounts, more = [], locked = []) => [...more, ...accounts.map(optionOf), ...locked.map((account) => ({ ...optionOf(account), type: 'tax', locked: true }))];
 
@@ -22,7 +22,7 @@ export default function AccountField({ options, value, onChange, onNew, onEnter,
   const [all, setAll] = useState(false); // whether the window with all accounts is open
   const chosen = options.find((option) => option.value === value);
   const words = (text || '').toLowerCase().split(/\s+/).filter(Boolean);
-  const found = text === null ? [] : options.filter((option) => !option.locked && words.every((word, index) => (index === 0 && option.number?.startsWith(word)) || `${option.number || ''} ${option.label}`.toLowerCase().includes(word)));
+  const found = text === null ? [] : options.filter((option) => !option.locked && words.every((word, index) => (index === 0 && option.number?.startsWith(word)) || `${option.number || ''} ${option.label} ${option.words || ''}`.toLowerCase().includes(word)));
   const rank = (option) => (words[0] && (option.number?.startsWith(words[0]) || option.label.toLowerCase().startsWith(words[0])) ? 0 : 1);
   const shown = [...(words.length ? found.sort((a, b) => rank(a) - rank(b)) : found).slice(0, 60), ...(onNew && text !== null ? [{ value: NEW, label: words.length ? `New account “${text.trim()}”` : 'New account' }] : [])];
   const take = (option) => { if (option.value === NEW) onNew(text.trim()); else onChange(option.value); setText(null); };

@@ -104,7 +104,9 @@ export const kindOf = ({ type }) => TYPES[type] && `${TYPES[type]} · ${['Income
 export const groupOf = (account) => Object.keys(GROUPS).find((name) => GROUPS[name].includes(account.type));
 /** Whether a transaction can be given this account as its category. QuickBooks keeps the other accounts by itself. */
 export const isCategory = (account) => Boolean(account) && !account.tax && !['Bank and cards', 'Customers and suppliers'].includes(groupOf(account));
-export const isMoney = (account) => groupOf(account) === 'Bank and cards';
+/** "Money in transit" is kept by us as an account of the bank, see functions/_app/ledger.js. Nothing lies on it for long. */
+export const isTransit = (account) => account?.type === 'Bank' && account.name.toLowerCase() === 'money in transit';
+export const isMoney = (account) => groupOf(account) === 'Bank and cards' && !isTransit(account);
 /** Only on a bank or card account money came in or went out. Everything else, such as an invoice, is shown without a sign. */
 export const amountOn = (accounts, item) => (accounts.some((account) => account.id === item.account_id && isMoney(account)) ? item.amount : Math.abs(item.amount));
 export const accountName = (account) => account.name.replaceAll(':', ': ');

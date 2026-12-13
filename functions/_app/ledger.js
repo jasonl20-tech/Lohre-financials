@@ -157,6 +157,9 @@ const ENTITIES = Object.fromEntries(Object.entries(KINDS).flatMap(([entity, name
 export const entityOf = (type) => ENTITIES[type] || null;
 /** Any spelling of a kind as we write it, or null: "invoice" becomes "Invoice". */
 export const entityNamed = (name) => Object.keys(KINDS).find((entity) => entity.toLowerCase() === String(name).toLowerCase()) || null;
+/** What a transaction is about in all. QuickBooks gives 0 for a journal entry, so its debits are added up. */
+export const totalOf = (entry) => Number(entry.TotalAmt) || Number(entry.Amount) || round((entry.Line || []).reduce((sum, line) => sum + (line.JournalEntryLineDetail?.PostingType === 'Debit' ? Number(line.Amount) : 0), 0));
+
 /** Whose lines lie on accounts we can change. The others, such as invoices, take theirs from a product. */
 export const isChangeable = (entity) => ['Purchase', 'Bill', 'VendorCredit', 'Deposit', 'JournalEntry'].includes(entity);
 
@@ -321,9 +324,17 @@ export async function readUnsorted(read, accounts, from, to, multicurrency) {
   return { count: items.length, months, items: items.reverse() };
 }
 
+/**
+ * An account of our own in the books, as "Geldtransit" in DATEV: what goes from one own account to another, and what a
+ * supplier is paid on the way from the bank to the bill. QuickBooks puts no line of a bank on a bill, but it pays a bill
+ * from an account of the kind "Bank". It always has to come back to nothing.
+ */
+export const TRANSIT = 'Money in transit';
+export const isTransit = (account) => account?.type === 'Bank' && account.name.toLowerCase() === TRANSIT.toLowerCase();
+
 /** Everything that moved on the bank and card accounts between two days, the latest first. */
 export const readMoves = async (read, accounts, from, to, multicurrency) => (await readLedger(read, {
-  accounts, ids: accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type)).map((account) => account.id), from, to, multicurrency,
+  accounts, ids: accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type) && !isTransit(account)).map((account) => account.id), from, to, multicurrency,
 })).items.reverse();
 
 // ---------- What the books look like today ----------
@@ -416,7 +427,8 @@ export async function readBooks(read, today, company, since) {
     // Accounts in another currency are listed but cannot be added up with the others
     if (isForeign(account)) balances.foreign = true;
     else balances[kind] = round(balances[kind] + amount);
-    if (kind === 'bank' || kind === 'cards') balances.accounts.push({ id: String(account.Id), name: text(account.Name, 100), kind, amount, currency: account.CurrencyRef?.value || company.currency });
+    const isEmptyTransit = !amount && isTransit({ type: account.AccountType, name: account.Name });
+    if ((kind === 'bank' || kind === 'cards') && !isEmptyTransit) balances.accounts.push({ id: String(account.Id), name: text(account.Name, 100), kind, amount, currency: account.CurrencyRef?.value || company.currency });
   }
   const unsorted = await optional('transactions', readUnsorted(read, accounts, since, today, company.multicurrency));
   return { accounts, balances, work: { unsorted: unsorted && { ...unsorted, items: unsorted.items.slice(0, KEPT) }, invoices, bills } };
@@ -444,7 +456,7 @@ export function sidesOf(entity, entry, accounts, taxName) {
   const ofType = (type, name) => ({ value: accounts.find((account) => account.type === type)?.id, name });
   const receivable = entry.ARAccountRef || ofType('Accounts Receivable', 'Accounts receivable');
   const payable = entry.APAccountRef || ofType('Accounts Payable', 'Accounts payable');
-  const total = Number(entry.TotalAmt ?? entry.Amount) || 0;
+  const total = totalOf(entry);
   /** sign: 1 when the lines stand on the debit side, as costs do. */
   const lines = (sign) => {
     for (const line of entry.Line || []) {
