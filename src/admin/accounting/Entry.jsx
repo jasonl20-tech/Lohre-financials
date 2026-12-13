@@ -1,62 +1,49 @@
-// A new entry in the books: an expense, a bill, an invoice, money in, a transfer or a journal entry, and the payment of
-// an open invoice or bill. It is recorded in QuickBooks at once and can be taken back for a day.
+// A new entry in the books: an expense, a bill, an invoice, money in, a transfer or a journal entry. It is recorded in QuickBooks at once and can be taken back for a day.
 import { useId, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
 import { post, useAction, useApi } from '../../shared/api.js';
 import { exact, figure, joined } from '../../shared/format.js';
-import { Card, Empty, Field, Icon, Notice } from '../../shared/ui.jsx';
+import { Field, Icon, Notice } from '../../shared/ui.jsx';
 import { lastDay } from '../work.jsx';
-import { AccountOptions, Reading, Screen, categoriesFor, isMoney, useClient } from './parts.jsx';
+import { AccountOptions, Picks, Reading, Screen, categoriesFor, isMoney, useClient } from './parts.jsx';
 
-/** kind: [name, when it is used]. received and paid are opened from the lists of open invoices and bills. */
+/** kind: [name, when it is used]. The payment of an invoice or a bill is posted on the page of the bank. */
 export const ENTRY_KINDS = {
   expense: ['Expense', 'Already paid by bank or card'],
   bill: ['Bill', 'From a supplier, paid later'],
   invoice: ['Invoice', 'To a customer, paid later'],
+  credit: ['Credit note', 'A customer pays less or gets money back'],
+  refund: ['Credit from a supplier', 'A supplier takes something back'],
   deposit: ['Money in', 'On the bank, without an invoice'],
   transfer: ['Transfer', 'Between two own accounts'],
   journal: ['Journal entry', 'Debit and credit by hand'],
 };
-const PAYMENTS = { received: ['Payment of an invoice', 'invoices'], paid: ['Payment of a bill', 'bills'] };
 
 export default function NewEntry({ item: kind }) {
   const { at, tell } = useClient();
-  const navigate = useNavigate();
-  const [search] = useSearchParams();
   const [count, setCount] = useState(0); // a new form after each entry
-  const payment = PAYMENTS[kind];
-  if (payment) {
-    const list = at(`documents/${payment[1]}`);
-    return (
-      <Screen title={payment[0]} entry={false} back={{ to: list, label: 'Invoices and bills' }}>
-        <Card className="card-narrow"><EntryForm kind={kind} target={search.get('target')} onRecorded={(...done) => { tell(...done); navigate(list); }} /></Card>
-      </Screen>
-    );
-  }
+  const chosen = ENTRY_KINDS[kind] ? kind : 'expense';
   return (
-    <Screen title="New entry" sub="It stands in QuickBooks at once." entry={false}>
-      <nav className="tiles tiles-6" aria-label="Kind of entry">
-        {Object.entries(ENTRY_KINDS).map(([key, [name, text]]) => (
-          <Link className="tile" key={key} to={at(`new/${key}`)} aria-current={key === kind ? 'page' : undefined}><strong className="tile-title">{name}</strong><span className="tile-note">{text}</span></Link>
-        ))}
-      </nav>
-      {ENTRY_KINDS[kind] && <Card className="card-entry"><EntryForm key={`${kind}/${count}`} kind={kind} onRecorded={(...done) => { tell(...done); setCount(count + 1); }} /></Card>}
+    <Screen title="New entry" heading="New entry" sub="It stands in QuickBooks at once. You can take it back for a day.">
+      <div className="client-bar"><Picks label="Kind of entry" items={Object.entries(ENTRY_KINDS).map(([key, [name]]) => [at(`new/${key}`), name, key === chosen])} /></div>
+      <p className="row-meta picks-note">{ENTRY_KINDS[chosen][1]}</p>
+      <div className="screen-form"><EntryForm key={`${chosen}/${count}`} kind={chosen} onRecorded={(...done) => { tell(...done); setCount(count + 1); }} /></div>
     </Screen>
   );
 }
 
 const LINE = { account: '', item: '', amount: '', tax: '', text: '', side: 'debit', who: '' };
 const amountOf = (text) => Number(String(text).replace(/[,\s]/g, '')) || 0;
-const BUYS = ['expense', 'bill']; // entries with a supplier
+const BUYS = ['expense', 'bill', 'refund']; // entries with a supplier
+const SELLS = ['invoice', 'credit']; // entries with products or services on their lines
+const NEEDS_NAME = ['bill', 'invoice', 'credit', 'refund'];
 
 /**
- * The form for one kind of entry. document: a file that is attached to it. target: the invoice or bill that is paid.
+ * The form for one kind of entry. document: a file that is attached to it.
  * onRecorded(text, undo): called when it stands in QuickBooks.
  */
-export function EntryForm({ kind, document, target, onRecorded }) {
+export function EntryForm({ kind, document, onRecorded }) {
   const { path, client, month, today } = useClient();
   const choices = useApi(`${path}/choices`);
-  const unpaid = useApi(`${path}/unpaid`, { enabled: Boolean(target) });
   const [request] = useState(() => crypto.randomUUID()); // with it the same entry is never recorded twice
   const [who, setWho] = useState(null);
   const [lines, setLines] = useState(() => (kind === 'journal' ? [{ ...LINE, key: 0 }, { ...LINE, key: 1, side: 'credit' }] : [{ ...LINE, key: 0 }]));
@@ -68,30 +55,27 @@ export function EntryForm({ kind, document, target, onRecorded }) {
   });
   if (!choices.data) return <Reading query={choices} />;
   const { accounts, currency, vat, vendors, customers, items, taxes } = choices.data;
-  const isPayment = Boolean(PAYMENTS[kind]);
   const isJournal = kind === 'journal';
-  const paid = isPayment && unpaid.data?.[PAYMENTS[kind][1]].items.find((entry) => entry.id === target);
-  if (isPayment && !paid) return unpaid.data ? <Empty>This is already paid.</Empty> : <Reading query={unpaid} />;
 
   const buys = BUYS.includes(kind);
   const names = buys ? vendors : customers;
   const known = document && names.find((entry) => `${document.name} ${document.note || ''}`.toLowerCase().includes(entry.name.toLowerCase()));
   const name = who ?? known?.name ?? '';
-  const codes = vat && ['expense', 'bill', 'invoice', 'deposit'].includes(kind) ? taxes.filter((code) => (buys ? code.purchases : code.sales) !== null) : [];
+  const codes = vat && (buys || SELLS.includes(kind) || kind === 'deposit') ? taxes.filter((code) => (buys ? code.purchases : code.sales) !== null) : [];
   const set = (key, change) => setLines(lines.map((line) => (line.key === key ? { ...line, ...change } : line)));
   const sum = (side) => Math.round(lines.filter((line) => !side || line.side === side).reduce((total, line) => total + amountOf(line.amount), 0) * 100) / 100;
   const own = accounts.filter(isMoney);
-  // The end of the month that is worked on. A document says itself when it was, and nothing is paid before it was written.
+  // The end of the month that is worked on. A document says itself when it was.
   const isClosed = client.months.some((entry) => entry.month === month && entry.state === 'closed');
   const usual = lastDay(month) < today && !isClosed ? lastDay(month) : today;
-  const day = document ? '' : paid && paid.date > usual ? today : usual;
+  const day = document ? '' : usual;
 
   function submit(event) {
     event.preventDefault();
     const { date, due, number, memo, account, to, amount } = Object.fromEntries(new FormData(event.currentTarget));
     save.run({
-      request, kind, date, due, number, memo, account, to, amount, target, document: document?.id, name: personOf(names, name),
-      lines: kind === 'transfer' ? [{ amount }] : isPayment ? undefined : lines.map(({ who: person, account: category, ...line }) => ({ ...line, account: category, name: personOf(namesOf(accounts, category, choices.data), person) })),
+      request, kind, date, due, number, memo, account, to, document: document?.id, name: personOf(names, name),
+      lines: kind === 'transfer' ? [{ amount }] : lines.map(({ who: person, account: category, ...line }) => ({ ...line, account: category, name: personOf(namesOf(accounts, category, choices.data), person) })),
     });
   }
   const money = (label, field) => (
@@ -101,25 +85,22 @@ export function EntryForm({ kind, document, target, onRecorded }) {
   );
   return (
     <form className="form entry" onSubmit={submit}>
-      {isPayment && <p className="form-lead">{joined(paid.name, paid.number && `No. ${paid.number}`, `${exact(paid.amount, paid.currency || currency)} open`)}</p>}
       <div className="form-row form-three">
         {kind === 'expense' && money('Paid from', 'account')}
-        {(kind === 'deposit' || kind === 'received') && money('Arrived on', 'account')}
-        {kind === 'paid' && money('Paid from', 'account')}
+        {kind === 'deposit' && money('Arrived on', 'account')}
         {kind === 'transfer' && <>{money('From', 'account')}{money('To', 'to')}</>}
-        {['expense', 'bill', 'invoice', 'deposit'].includes(kind) && <NameField label={buys ? 'Supplier' : 'Customer'} names={names} value={name} onChange={setWho} required={kind === 'bill' || kind === 'invoice'} />}
+        {(buys || SELLS.includes(kind) || kind === 'deposit') && <NameField label={buys ? 'Supplier' : 'Customer'} names={names} value={name} onChange={setWho} required={NEEDS_NAME.includes(kind)} />}
         <Field label="Date" name="date" type="date" required max={today} defaultValue={day} />
         {(kind === 'bill' || kind === 'invoice') && <Field label="Due" name="due" type="date" hint="Empty: by the terms in QuickBooks" />}
         {kind === 'transfer' && <Field label={`Amount in ${currency}`} name="amount" inputMode="decimal" autoComplete="off" required />}
-        {isPayment && <Field label={`Amount in ${paid.currency || currency}`} name="amount" inputMode="decimal" autoComplete="off" required defaultValue={figure(paid.amount)} />}
-        {!isPayment && kind !== 'transfer' && kind !== 'deposit' && <Field label="Number" name="number" maxLength={21} autoComplete="off" hint={kind === 'invoice' ? 'Empty: the next one in QuickBooks' : undefined} />}
+        {kind !== 'transfer' && kind !== 'deposit' && <Field label="Number" name="number" maxLength={21} autoComplete="off" hint={SELLS.includes(kind) ? 'Empty: the next one in QuickBooks' : undefined} />}
       </div>
 
-      {!isPayment && kind !== 'transfer' && (
+      {kind !== 'transfer' && (
         <fieldset className={`entry-lines${isJournal ? ' is-journal' : codes.length ? ' has-tax' : ''}`}>
           <legend className="sr-only">Lines</legend>
           <div className="entry-line entry-head" aria-hidden="true">
-            <span>{isJournal ? 'Account' : kind === 'invoice' ? 'Product or service' : 'Category'}</span><span>Text</span>
+            <span>{isJournal ? 'Account' : SELLS.includes(kind) ? 'Product or service' : 'Category'}</span><span>Text</span>
             {codes.length > 0 && <span>VAT</span>}
             {isJournal ? <><span>Debit</span><span>Credit</span></> : <span>{codes.length ? 'Amount with VAT' : 'Amount'}</span>}<span />
           </div>
@@ -145,7 +126,7 @@ function Line({ line, kind, accounts, items, codes, people, set, onRemove }) {
   const amount = (side, label) => <input className="input num" aria-label={label} inputMode="decimal" autoComplete="off" placeholder={label} value={line.side === side ? line.amount : ''} onChange={(event) => set({ side, amount: event.target.value })} />;
   return (
     <div className="entry-line">
-      {kind === 'invoice' ? (
+      {SELLS.includes(kind) ? (
         <select className="input" aria-label="Product or service" required value={line.item} onChange={(event) => set({ item: event.target.value })}><option value="">Choose the product or service</option>{items.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</select>
       ) : (
         <select className="input" aria-label="Category" required value={line.account} onChange={(event) => set({ account: event.target.value })}>

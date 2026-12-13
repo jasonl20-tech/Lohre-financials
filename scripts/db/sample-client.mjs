@@ -3,7 +3,7 @@
 //   npm run sample -- remove    removes them again
 // Their books are a small ledger in the database that answers like QuickBooks (functions/_app/sample.js), so entries can
 // be recorded and changed, documents assigned and months closed. They are marked as test clients everywhere.
-import { STEPS, endOf, monthOf, shiftMonth, today } from '../../functions/_app/books.js';
+import { endOf, monthOf, shiftMonth, today } from '../../functions/_app/books.js';
 import { readBalance } from '../../functions/_app/ledger.js';
 import { sync } from '../../functions/_app/quickbooks.js';
 import { sampleBooks } from '../../functions/_app/sample.js';
@@ -194,7 +194,6 @@ const CLIENTS = [
     books: { seed: 7, size: 1, currency: 'USD', numbered: true, parked: PARKED, reconciledUntil: addDays(last, 18), closingDate: endOf(shiftMonth(last, -1)),
       company: { CompanyName: 'Test Client LLC', LegalName: 'Test Client Holdings LLC', Country: 'US', FiscalYearStartMonth: 'January', Email: { Address: 'office@example.com' }, PrimaryPhone: { FreeFormNumber: '+1 302 555 0123' },
         WebAddr: { URI: 'example.com' }, CompanyAddr: address('200 Sample Street', 'Wilmington', '19801', 'DE'), NameValue: [{ Name: 'IndustryType', Value: 'Design services' }] } },
-    steps: ['bank', 'invoices'],
     tasks: [['Send the W-9 forms to the two new suppliers', 5, null], ['Prepare the sales tax figures', 19, 'quarter'], ['Ask for the new loan agreement', -3, null]],
     note: 'Anna prefers short questions in the portal and answers within a day. Invoices go out on the 4th of each month.',
     talk: [[30, true, 'Your October books are closed. The reports are in QuickBooks.'], [29, false, 'Great, thank you! Looks good.'], [1.2, false, 'Hi, we ordered two new laptops last week. Should we book them as equipment?']],
@@ -213,7 +212,7 @@ const CLIENTS = [
       reconciledUntil: endOf(shiftMonth(last, -2)), closingDate: endOf(shiftMonth(last, -2)), accounts: { 1: 'Operating account', 2: 'Reserve account' },
       vat: { standard: 5, office: 'Federal Tax Authority', codes: [['5.0% standard rated', 5], ['0.0% zero rated', 0], ['Exempt', 0], ['Out of scope', 0]] },
       company: { CompanyName: 'Test Trading FZE', Country: 'AE', FiscalYearStartMonth: 'January', Email: { Address: 'accounts@example.com' }, CompanyAddr: address('Sample Tower, Office 12', 'Dubai', '', ''), NameValue: [{ Name: 'IndustryType', Value: 'Trading' }] } },
-    steps: [], tasks: [['VAT return', 15, 'quarter']], note: null, talk: [[20, true, 'Good morning, could you send us the card statement for October? We need it to close the month.']], request: 'Card statement for October',
+    tasks: [['VAT return', 15, 'quarter']], note: null, talk: [[20, true, 'Good morning, could you send us the card statement for October? We need it to close the month.']], request: 'Card statement for October',
     invoices: [['2060', -38, 1700, 1700], ['2077', -9, 1700, 1700]],
     files: () => [['Desert Office Supplies 0917.pdf', 'bill', null, 2.2, ['Desert Office Supplies', 'Tax invoice 0917', `Date ${addDays(now, -5)}`, 'Desks 2,100.00 AED', 'VAT 5% 105.00 AED', 'Total 2,205.00 AED']]],
   },
@@ -222,13 +221,12 @@ const CLIENTS = [
     books: { seed: 41, size: 0.8, currency: 'GBP', parked: [], reconciledUntil: endOf(last), closingDate: endOf(last), accounts: { 1: 'Current account', 12: 'Uncategorised Income', 41: 'Uncategorised Expense', 42: 'Ask my accountant' },
       vat: { standard: 20, office: 'HMRC', codes: [['20.0% standard', 20], ['0.0% no VAT', 0], ['5.0% reduced', 5], ['0.0% zero rated', 0], ['Exempt', 0]] },
       company: { CompanyName: 'Test Studio Ltd', LegalName: 'Test Studio Limited', Country: 'GB', FiscalYearStartMonth: 'April', Email: { Address: 'hello@example.com' }, CompanyAddr: address('14 Sample Lane', 'London', 'E1 6AN', ''), NameValue: [{ Name: 'IndustryType', Value: 'Photography' }] } },
-    steps: [], tasks: [['Year-end review', 120, 'year']], note: null, talk: [[6, true, 'November is closed. It was your best month this year.'], [5.5, false, 'That is good to hear, thank you.']],
+    tasks: [['Year-end review', 120, 'year']], note: null, talk: [[6, true, 'November is closed. It was your best month this year.'], [5.5, false, 'That is good to hear, thank you.']],
     invoices: [['2042', -70, 360, 0], ['2061', -38, 360, 0], ['2078', -9, 360, 360]],
   },
 ];
 
 const owner = await db.one(`SELECT id, name FROM portal.users WHERE role = 'staff' AND status = 'active' ORDER BY is_owner DESC, created_at LIMIT 1`);
-const ticked = (steps, at) => JSON.stringify(Object.fromEntries(steps.map((step) => [step, { at, by: owner?.name }])));
 for (const client of CLIENTS) {
   const id = crypto.randomUUID();
   const person = crypto.randomUUID();
@@ -261,24 +259,18 @@ for (const client of CLIENTS) {
   // Read like a real company: company details, months, balances and what is open
   await sync({ db, env: {}, params: { id }, request: new Request('http://localhost/', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"all":true}' }) });
   const closed = [];
-  const statements = [];
-  for (let month = client.since; month <= client.closedUntil; month = shiftMonth(month, 1)) {
-    closed.push(month);
-    for (const account of ['1', '2', '3']) statements.push([account, month, await balanceOf(account, month)]);
-  }
+  for (let month = client.since; month <= client.closedUntil; month = shiftMonth(month, 1)) closed.push(month);
   await db.batch([
-    ...statements.map(([account, month, balance]) => ['INSERT INTO portal.statements (client_id, account_id, month, balance, saved_at, saved_by) VALUES ($1, $2, $3::date, $4, $5, $6)', [id, account, month, balance, `${shiftMonth(month, 1)}T10:00Z`, owner?.id || null]]),
     ...closed.flatMap((month) => {
       const at = `${shiftMonth(month, 1).slice(0, 8)}11T15:30Z`;
       return [
-        [`INSERT INTO portal.periods (client_id, month, status, summary, progress, revenue, expenses, closed_at, closed_by, updated_by, figures, steps)
-          SELECT $1, $2::date, 'closed', 'All accounts reconciled', 100, income + other_income, cogs + expenses + other_expenses, $3, $4, $4, jsonb_build_object('income', income + other_income, 'net_income', net_income), $5::jsonb
-          FROM portal.qbo_months WHERE client_id = $1 AND month = $2::date`, [id, month, at, owner?.id || null, ticked(STEPS, at)]],
+        [`INSERT INTO portal.periods (client_id, month, status, summary, progress, revenue, expenses, closed_at, closed_by, updated_by, figures)
+          SELECT $1, $2::date, 'closed', 'All accounts reconciled', 100, income + other_income, cogs + expenses + other_expenses, $3, $4, $4, jsonb_build_object('income', income + other_income, 'net_income', net_income)
+          FROM portal.qbo_months WHERE client_id = $1 AND month = $2::date`, [id, month, at, owner?.id || null]],
         ['INSERT INTO portal.audit_log (at, actor_id, action, client_id, detail) VALUES ($1, $2, $3, $4, $5::jsonb)', [at, owner?.id || null, 'month_closed', id, JSON.stringify({ month })]],
       ];
     }),
-    ...(client.steps.length || client.request ? [['INSERT INTO portal.periods (client_id, month, status, steps, progress, request) VALUES ($1, $2, $3, $4::jsonb, $5, $6)',
-      [id, client.request ? shiftMonth(last, -1) : last, 'in_progress', ticked(client.steps, ago(1)), Math.round((client.steps.length / STEPS.length) * 100), client.request || null]]] : []),
+    ...(client.request ? [['INSERT INTO portal.periods (client_id, month, status, request) VALUES ($1, $2, $3, $4)', [id, shiftMonth(last, -1), 'in_progress', client.request]]] : []),
   ]);
   console.log(`${name} is ready`);
 }

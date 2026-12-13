@@ -42,6 +42,30 @@ export async function recategorize(books, { entity, id, from, to, lines = null }
   return { transaction, lines: moved };
 }
 
+/** The lines of a transaction that does nothing but put money on accounts: [{ account, tax, amount }], otherwise null. rateOf(code): its tax in percent. */
+export function linesIn(found, rateOf) {
+  const own = found.Line || [];
+  if (!own.length || own.some((line) => !line[line.DetailType]?.AccountRef || line.LinkedTxn?.length)) return null;
+  if (own.length === 1) return [{ account: own[0][own[0].DetailType].AccountRef.value, tax: own[0][own[0].DetailType].TaxCodeRef?.value || null, amount: Number(found.TotalAmt) }];
+  return own.map((line) => { const { AccountRef: account, TaxCodeRef: tax } = line[line.DetailType]; return { account: account.value, tax: tax?.value || null, amount: round(Number(line.Amount) * (1 + (rateOf(tax?.value) || 0) / 100)) }; });
+}
+
+/**
+ * Puts a whole transaction on other accounts. linesOf(transaction) returns the new lines, [{ account, tax, amount }] with
+ * amounts without tax, and may refuse. vat: the tax is then worked out anew from the codes of the lines.
+ */
+export const assign = (books, { entity, id, vat }, linesOf) => change(books, entity, id, (found) => {
+  const lines = linesOf(found);
+  const [first] = found.Line;
+  const type = first.DetailType;
+  const Line = lines.map((line, index) => {
+    const old = found.Line[index] || { Description: first.Description, DetailType: type, [type]: first[type] };
+    // The amounts of the old tax would contradict the new one
+    return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined }) } };
+  });
+  return { ...found, Line, ...(vat && { GlobalTaxCalculation: 'TaxExcluded', TxnTaxDetail: undefined }) };
+});
+
 /** Attaches a file to a transaction, or takes it off again. Returns the file as fileOf describes it. */
 export async function attach(books, file, { entity, id }, on = true) {
   const changed = await change(books, 'Attachable', file, (found) => {
@@ -56,25 +80,31 @@ export async function attach(books, file, { entity, id }, on = true) {
 
 // ---------- New entries ----------
 /** The part of an amount without tax: what QuickBooks wants on a line, and from which it works out the tax itself. */
-export const netOf = (gross, rate) => round(gross / (1 + (rate || 0) / 100));
+export function netOf(gross, rate) {
+  const net = round(gross / (1 + (rate || 0) / 100));
+  // QuickBooks rounds the tax itself. Where that misses the amount by a cent, the part without tax takes it up if it can.
+  return [net, round(net - 0.01), round(net + 0.01)].find((part) => round(part + round((part * (rate || 0)) / 100)) === gross) ?? net;
+}
 
 /**
  * The kinds of entries that can be recorded, as Intuit wants them: kind(entry) is [entity, object].
  * entry: { date, due, number, memo, currency (only with several currencies), account, to, name: { id }, lines, paid }
  *   account: where the money comes from or goes to, { id, type }; to: the other account of a transfer
  *   lines: [{ account, item, amount (without tax), text, tax (a VAT code), side ('debit' or 'credit'), name }]
- *   paid: what a payment is for, { id, amount }
+ *   paid: what a payment is for, { id, amount }; back: an expense on a card that was given back
  */
 const KINDS = {
   expense: (entry) => ['Purchase', {
-    PaymentType: entry.account.type === 'Credit Card' ? 'CreditCard' : 'Cash', AccountRef: ref(entry.account.id),
+    PaymentType: entry.account.type === 'Credit Card' ? 'CreditCard' : 'Cash', AccountRef: ref(entry.account.id), ...(entry.back && { Credit: true }),
     ...(entry.name && { EntityRef: { ...ref(entry.name.id), type: 'Vendor' } }), ...costs(entry),
   }],
   bill: (entry) => ['Bill', { VendorRef: ref(entry.name.id), ...(entry.due && { DueDate: entry.due }), ...costs(entry) }],
   invoice: (entry) => ['Invoice', {
-    CustomerRef: ref(entry.name.id), ...(entry.due && { DueDate: entry.due }),
-    ...linesOf(entry, 'SalesItemLineDetail', (line) => ({ ItemRef: ref(line.item), ...(line.tax && { TaxCodeRef: ref(line.tax) }) })),
+    CustomerRef: ref(entry.name.id), ...(entry.due && { DueDate: entry.due }), ...sold(entry),
   }],
+  // What a customer gets back, and what a supplier gives back
+  credit: (entry) => ['CreditMemo', { CustomerRef: ref(entry.name.id), ...sold(entry) }],
+  refund: (entry) => ['VendorCredit', { VendorRef: ref(entry.name.id), ...costs(entry) }],
   deposit: (entry) => ['Deposit', {
     DepositToAccountRef: ref(entry.account.id),
     ...linesOf(entry, 'DepositLineDetail', (line) => ({
@@ -102,6 +132,7 @@ const linesOf = (entry, type, detailOf) => ({
   ...(entry.lines.some((line) => line.tax) && { GlobalTaxCalculation: 'TaxExcluded' }),
   Line: entry.lines.map((line) => ({ Amount: line.amount, ...(line.text && { Description: line.text }), DetailType: type, [type]: detailOf(line) })),
 });
+const sold = (entry) => linesOf(entry, 'SalesItemLineDetail', (line) => ({ ItemRef: ref(line.item), ...(line.tax && { TaxCodeRef: ref(line.tax) }) }));
 const costs = (entry) => linesOf(entry, 'AccountBasedExpenseLineDetail', (line) => ({ AccountRef: ref(line.account), ...(line.tax && { TaxCodeRef: ref(line.tax) }) }));
 
 /**
@@ -123,6 +154,13 @@ export async function unrecord({ read, write }, entity, id) {
   if (!found) throw new IntuitError('missing', `${entity} ${id} came back empty`);
   await write(entity, { Id: found.Id, SyncToken: found.SyncToken }, { operation: 'delete' });
   return found;
+}
+
+/** A new account in the chart of accounts. */
+export async function addAccount({ write }, { name, number, type }, request) {
+  const { Account: made } = await write('Account', { Name: name, AccountType: type, ...(number && { AcctNum: number }) }, { request });
+  if (!made?.Id) throw new IntuitError('failed', 'Account was not returned');
+  return { id: String(made.Id), number: made.AcctNum || null, name: made.FullyQualifiedName || made.Name, type: made.AccountType };
 }
 
 /** A new supplier ('Vendor') or customer ('Customer') with nothing but a name. */

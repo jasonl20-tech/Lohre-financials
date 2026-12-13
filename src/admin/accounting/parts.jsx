@@ -1,10 +1,11 @@
 // What the accounting pages share: the client whose books are open, the kinds of accounts, choosing a category, and
 // the links to a transaction and to its files.
-import { createContext, use, useState } from 'react';
+import { createContext, use, useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { post, useAction, useApi } from '../../shared/api.js';
-import { monthLabel, plural } from '../../shared/format.js';
-import { Icon, Notice, Page } from '../../shared/ui.jsx';
+import { dateText, monthLabel, plural } from '../../shared/format.js';
+import { Icon, Notice } from '../../shared/ui.jsx';
+import { layout, pdfOf, saveFile } from '../pdf.js';
 import { STATES, lastMonths, shiftMonth } from '../work.jsx';
 
 /**
@@ -18,13 +19,44 @@ export const useClient = () => use(Books);
 export const Reading = ({ query }) => (query.error ? <Notice>{query.error.message}</Notice> : <p className="sub">Reading from QuickBooks…</p>);
 
 // ---------- Pages ----------
-/** A page of the accounting. picker: the month can be changed, 'kept' only among those we keep. entry: with the button for a new entry. */
-export function Screen({ title, picker, actions, entry = true, ...page }) {
-  const { client, at } = useClient();
+/**
+ * A page of the accounting. The tab already says what it is, so only pages below a tab have a heading, with the way back.
+ * Everything else in the line above the content: sub on the left, actions on the right.
+ */
+export function Screen({ title, heading, back, sub, actions, children }) {
+  const { client } = useClient();
+  useEffect(() => { document.title = `${client.name}, ${title} · Lohre & Co.`; }, [client.name, title]);
   return (
-    <Page title={`${title}, ${client.name}`} heading={title} {...page}
-      actions={<>{actions}{picker && <MonthPicker kept={picker === 'kept'} />}{entry && !client.archived && <Link className="btn btn-rose" to={at('new')}><Icon name="plus" />New entry</Link>}</>} />
+    <>
+      {back && <Link className="back" to={back.to}><Icon name="back" />{back.label}</Link>}
+      {(heading || sub || actions) && (
+        <header className="screen-top">
+          <div>{heading && <h2>{heading}</h2>}{sub && <p className="sub">{sub}</p>}</div>
+          {actions && <div className="screen-actions">{actions}</div>}
+        </header>
+      )}
+      {children}
+    </>
   );
+}
+
+/** The parts of a page in one line, the current one dark. items: [[address, name, whether it is the current one, count]] */
+export const Picks = ({ label, items }) => (
+  <nav className="picks" aria-label={label}>
+    {items.map(([to, name, current, count]) => <Link key={to} to={to} aria-current={current ? 'page' : undefined}>{name}{count > 0 && ` ${count}`}</Link>)}
+  </nav>
+);
+
+export const Search = ({ label = 'Search', value, onChange }) => <input className="input" type="search" placeholder={label} aria-label={label} value={value} onChange={(event) => onChange(event.target.value)} />;
+
+/** Saves a table as a PDF with our logo. report: { columns, rows: [{ kind, level, cells }] }, the form of QuickBooks reports. */
+export function PdfButton({ title, period, until, report }) {
+  const { client, today } = useClient();
+  const save = useAction(async () => {
+    const pages = layout({ report, title, company: client.legal_name || client.name, country: client.country, made: dateText(today), period });
+    saveFile(await pdfOf(pages, `${title}, ${client.name}`), `${client.name} - ${title} - ${until}.pdf`);
+  }, { refresh: [] });
+  return <button className="btn btn-line" type="button" disabled={!report || save.busy} onClick={() => save.run()}><Icon name="download" />{save.error ? 'Try again' : 'PDF'}</button>;
 }
 
 /** Changes the month in the address, and with it the whole page. */
@@ -33,10 +65,10 @@ export function useMonth() {
   return (month) => setSearch((now) => { now.set('month', month.slice(0, 7)); return now; });
 }
 
-function MonthPicker({ kept }) {
+export function MonthPicker() {
   const { client, month, today } = useClient();
   const choose = useMonth();
-  const months = kept ? client.months.map((entry) => entry.month) : [...new Set([...lastMonths(today, 36), month])].sort().reverse();
+  const months = [...new Set([...lastMonths(today, 36), month])].sort().reverse();
   const stateOf = (value) => client.months.find((entry) => entry.month === value)?.state;
   const at = months.indexOf(month);
   const arrow = (by, icon, label) => <button type="button" aria-label={label} disabled={!months[at + by]} onClick={() => choose(months[at + by])}><Icon name={icon} /></button>;
@@ -69,6 +101,8 @@ export const groupOf = (account) => Object.keys(GROUPS).find((name) => GROUPS[na
 /** Whether a transaction can be given this account as its category. QuickBooks keeps the other accounts by itself. */
 export const isCategory = (account) => Boolean(account) && !['Bank and cards', 'Customers and suppliers'].includes(groupOf(account));
 export const isMoney = (account) => groupOf(account) === 'Bank and cards';
+/** Only on a bank or card account money came in or went out. Everything else, such as an invoice, is shown without a sign. */
+export const amountOn = (accounts, item) => (accounts.some((account) => account.id === item.account_id && isMoney(account)) ? item.amount : Math.abs(item.amount));
 export const accountName = (account) => account.name.replaceAll(':', ': ');
 export const byNumber = (a, b) => (a.number || '').localeCompare(b.number || '', undefined, { numeric: true }) || a.name.localeCompare(b.name);
 
@@ -87,6 +121,12 @@ export function useAccounts(month) {
   const { path, today } = useClient();
   const [now, then] = [today, month].map((day) => Number(day.slice(0, 4)) * 12 + Number(day.slice(5, 7)));
   return useApi(`${path}/accounts?until=${shiftMonth(today, -12 * Math.floor((now - then) / 12))}`);
+}
+
+/** An account by its number and name, with the way to its sheet. */
+export function Sheeted({ account }) {
+  const { at } = useClient();
+  return <Link className="txn" to={at(`accounts/${account.id}`)} title="Open the account sheet">{account.number && `${account.number} `}{accountName(account)}</Link>;
 }
 
 // ---------- Transactions ----------

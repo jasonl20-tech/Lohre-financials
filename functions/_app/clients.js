@@ -10,6 +10,7 @@ import { detailsOf, refreshStale } from './quickbooks.js';
 const COUNTRIES = ['us', 'uk', 'uae'];
 const STAGES = ['onboarding', 'active', 'paused'];
 const SERVICES = ['accounting', 'reports', 'receivables', 'tax_records', 'annual', 'setup', 'migration', 'cleanup'];
+const EVERY = ['month', 'quarter', 'year', 'once'];
 const EMAIL_TAKEN = 'This email address already has an account. Each person needs their own address.';
 const ARCHIVED = 'This client is archived. Restore it under Access first.';
 
@@ -39,7 +40,22 @@ export const staff = async ({ db }) => ({ staff: await activeStaff(db) });
 const TEXTS = [
   ['location', 'location', 120], ['legal_name', 'legal name', 160], ['industry', 'industry', 80], ['entity_type', 'legal form', 80],
   ['tax_number', 'tax number', 40], ['phone', 'phone number', 40], ['email', 'email address', 254], ['website', 'website', 200],
+  ['billing_name', 'name on our invoices', 160], ['billing_email', 'email for our invoices', 254],
 ];
+
+const FEE = 'Please enter the fee as a plain number, for example 450.';
+function dayOf(value, problem) {
+  const day = line(value) || null;
+  if (day && (!/^(19|20)\d\d-\d\d-\d\d$/.test(day) || Number.isNaN(Date.parse(day)))) refuse(problem);
+  return day;
+}
+/** What was agreed for each service: { accounting: { fee, every, since } }. */
+const termsOf = (terms, services) => Object.fromEntries(services.map((key) => {
+  const { fee, every, since } = terms[key] || {};
+  const amount = amountOf(fee, FEE);
+  if (Number(amount) > 9999999) refuse('The fee is too high.');
+  return [key, { fee: amount, every: EVERY.includes(every) ? every : 'month', since: dayOf(since, 'Please enter a valid date for the start of the service.') }];
+}));
 
 /** The fields of a company, checked, as { column: value }. */
 async function companyOf(db, form) {
@@ -57,13 +73,20 @@ async function companyOf(db, form) {
     if (!/^https?:\/\//i.test(company.website)) company.website = `https://${company.website}`;
     if (!/^https?:\/\/[^\s/]+\.[^\s]+$/i.test(company.website) || company.website.length > 200) refuse('Please enter the website like example.com.');
   }
-  company.address = lines(form.address) || null;
-  if (company.address?.length > 400) refuse('The address is too long (maximum 400 characters).');
+  if (company.billing_email && !EMAIL.test(company.billing_email)) refuse('Please enter a valid email address for our invoices.');
+  for (const field of ['address', 'billing_address']) {
+    company[field] = lines(form[field]) || null;
+    if (company[field]?.length > 400) refuse('The address is too long (maximum 400 characters).');
+  }
   company.services = SERVICES.filter((key) => Array.isArray(form.services) && form.services.includes(key));
-  company.monthly_fee = amountOf(form.monthly_fee, 'Please enter the monthly fee as a plain number, for example 450.');
+  if (form.service_terms) {
+    company.service_terms = termsOf(form.service_terms, company.services);
+    // The monthly fee is the sum of what is billed every month
+    const monthly = Object.values(company.service_terms).filter((terms) => terms.every === 'month' && terms.fee);
+    company.monthly_fee = monthly.length ? monthly.reduce((sum, terms) => sum + Number(terms.fee), 0).toFixed(2) : null;
+  } else company.monthly_fee = amountOf(form.monthly_fee, FEE);
   if (Number(company.monthly_fee) > 9999999) refuse('The monthly fee is too high.');
-  company.client_since = line(form.client_since) || null;
-  if (company.client_since && (!/^(19|20)\d\d-\d\d-\d\d$/.test(company.client_since) || Number.isNaN(Date.parse(company.client_since)))) refuse('Please enter a valid date for “Client since”.');
+  company.client_since = dayOf(form.client_since, 'Please enter a valid date for “Client since”.');
   company.year_end = Number(form.year_end) || null;
   if (company.year_end && !(Number.isInteger(company.year_end) && company.year_end >= 1 && company.year_end <= 12)) refuse('Please choose the month in which the financial year ends.');
   company.basis = ['accrual', 'cash'].includes(form.basis) ? form.basis : null;
@@ -117,7 +140,7 @@ export async function clientCreate(ctx) {
 async function loadClient({ db, params }) {
   const client = await db.one(
     `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.entity_type, c.tax_number, c.email, c.phone, c.website,
-            c.address, c.services, c.monthly_fee, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.is_firm, c.books_from, c.books_due_day,
+            c.address, c.services, c.service_terms, c.monthly_fee, c.billing_name, c.billing_email, c.billing_address, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.is_firm, c.books_from, c.books_due_day,
             m.name AS manager, q.company
      FROM portal.clients c LEFT JOIN portal.users m ON m.id = c.account_manager_id LEFT JOIN portal.qbo_connections q ON q.client_id = c.id
      WHERE c.id = $1`, [params.id]);

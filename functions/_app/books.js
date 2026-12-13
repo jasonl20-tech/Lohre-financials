@@ -18,19 +18,15 @@ export function yearStart(month, yearEnd) {
   return `${number < start ? year - 1 : year}-${String(start).padStart(2, '0')}-01`;
 }
 
-/** What is done before a month is closed: the routine our website describes in its month-end close checklist. */
-export const STEPS = ['bank', 'receipts', 'reconciled', 'categories', 'invoices', 'bills', 'tax', 'entries', 'reports'];
-
 /** Whether the firm keeps the monthly books of this client. Without any agreed service it is assumed. */
 const keepsBooks = (client) => !client.archived && client.stage !== 'paused' && (!client.services.length || client.services.includes('accounting'));
 
 /**
- * The months from the first one we keep to the current one, the latest first: [{ month, state, due, steps }].
+ * The months from the first one we keep to the current one, the latest first: [{ month, state, due }].
  *   closed    by us, or by the closing date in QuickBooks
  *   overdue   the day until which it should be closed has passed
  *   open      the month is over, but not closed yet
  *   running   the current month
- * steps: how many of the steps are ticked.
  */
 export function booksOf(client, now = today()) {
   if (!keepsBooks(client)) return [];
@@ -39,7 +35,7 @@ export function booksOf(client, now = today()) {
   for (let month = monthOf(now); month >= client.books_from && months.length < 60; month = shiftMonth(month, -1)) {
     const due = shiftMonth(month, 1).slice(0, 8) + String(client.books_due_day).padStart(2, '0');
     const isClosed = closed.has(month) || (client.closed_through || '') >= endOf(month);
-    months.push({ month, due, state: isClosed ? 'closed' : endOf(month) >= now ? 'running' : due < now ? 'overdue' : 'open', steps: client.started[month] || 0 });
+    months.push({ month, due, state: isClosed ? 'closed' : endOf(month) >= now ? 'running' : due < now ? 'overdue' : 'open' });
   }
   return months;
 }
@@ -49,7 +45,7 @@ function summaryOf(months) {
   const waiting = months.filter((month) => month.state === 'open' || month.state === 'overdue');
   return {
     waiting: waiting.length, overdue: waiting.filter((month) => month.state === 'overdue').length, first: waiting.at(-1) || null,
-    last: months.find((month) => month.state !== 'running') || null, steps: STEPS.length,
+    last: months.find((month) => month.state !== 'running') || null,
   };
 }
 
@@ -86,13 +82,13 @@ export function todosOf(client, months, now = today()) {
 const STATE = `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.services, c.monthly_fee, c.account_manager_id, c.is_firm,
     c.books_from, c.books_due_day, c.email, c.year_end, c.client_since, (c.archived_at IS NOT NULL) AS archived, m.name AS manager,
     q.status AS quickbooks, q.environment, q.synced_at, q.sync_error, q.company->>'currency' AS currency, q.company->>'closed_through' AS closed_through,
-    (q.work->'unsorted'->>'count')::int AS unsorted,
+    -- What waits to be posted: transactions without a category, and lines of bank statements
+    coalesce((q.work->'unsorted'->>'count')::int, 0) + (SELECT count(*) FROM portal.bank_lines b WHERE b.client_id = c.id AND b.txn IS NULL)::int AS unsorted,
     -- Files that belong to no transaction yet
     (SELECT count(*) FROM portal.documents d WHERE d.client_id = c.id AND d.settled_at IS NULL AND d.entries = '[]')::int AS documents,
     (SELECT count(*) FROM portal.users u WHERE u.client_id = c.id AND u.status = 'active')::int AS people_count,
     (SELECT u.name FROM portal.users u WHERE u.client_id = c.id AND u.status = 'active' ORDER BY u.created_at LIMIT 1) AS contact,
     (SELECT coalesce(jsonb_agg(p.month), '[]') FROM portal.periods p WHERE p.client_id = c.id AND p.status = 'closed') AS closed_months,
-    (SELECT coalesce(jsonb_object_agg(p.month, (SELECT count(*) FROM jsonb_object_keys(p.steps))), '{}') FROM portal.periods p WHERE p.client_id = c.id AND p.status <> 'closed') AS started,
     -- Months whose figures in QuickBooks are no longer those they were closed with
     (SELECT coalesce(jsonb_agg(p.month ORDER BY p.month), '[]') FROM portal.periods p JOIN portal.qbo_months x ON x.client_id = p.client_id AND x.month = p.month
       WHERE p.client_id = c.id AND p.status = 'closed' AND p.figures IS NOT NULL

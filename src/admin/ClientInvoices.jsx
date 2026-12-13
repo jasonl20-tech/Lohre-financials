@@ -3,7 +3,7 @@
 import { Link } from 'react-router';
 import { post, useAction, useApi } from '../shared/api.js';
 import { dateText, dayText, exact, joined, plural } from '../shared/format.js';
-import { Card, Empty, Notice } from '../shared/ui.jsx';
+import { Empty, Notice } from '../shared/ui.jsx';
 
 const isOpen = (invoice) => Number(invoice.balance) > 0;
 /** "Paid", "Due 18 Dec" or "12 days late". */
@@ -38,7 +38,7 @@ export default function Invoices({ client }) {
   if (!data) return error ? <Notice>{error.message}</Notice> : <p className="sub">Loading…</p>;
   const open = openOf(data.invoices);
   return (
-    <Card title="Our invoices to this client" aside={data.invoices.length > 0 && (open ? `${exact(open, data.invoices[0].currency)} open` : 'Everything is paid')}>
+    <>
       {!data.customer ? <Missing client={client} data={data} /> : data.invoices.length ? (
         <>
           <table className="table">
@@ -55,9 +55,9 @@ export default function Invoices({ client }) {
               ))}
             </tbody>
           </table>
-          <p className="card-note">In our QuickBooks this client is “{data.invoices[0].customer_name}”. <button className="btn-text" type="button" disabled={change.busy} onClick={() => change.run()}>That is wrong</button></p>
+          <p className="card-note">{open ? `${exact(open, data.invoices[0].currency)} open.` : 'Everything is paid.'} In our QuickBooks this client is “{data.invoices[0].customer_name}”. <button className="btn-text" type="button" disabled={change.busy} onClick={() => change.run()}>That is wrong</button></p>
         </>
       ) : <Empty>No invoice to this client yet.</Empty>}
-    </Card>
+    </>
   );
 }

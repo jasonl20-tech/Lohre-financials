@@ -98,12 +98,12 @@ export function todoOf(id, { kind, count, month, title }) {
     connect: () => make('link', 'Connect QuickBooks', at(''), 'Connect'),
     message: () => make('message', count === 1 ? 'Answer the message' : `Answer ${count} messages`, at('messages'), 'Answer'),
     books: () => make('book', count === 1 ? `Close ${name}` : `Close ${count} months, ${name} first`, accountingAt(id, '', month), 'Open month'),
-    category: () => make('list', `Give ${plural(count, 'transaction')} a category`, accountingAt(id, 'sort'), 'Open list'),
+    category: () => make('list', `Post ${plural(count, 'bank line')}`, accountingAt(id), 'Post'),
     documents: () => make('clip', `Assign ${plural(count, 'document')}`, accountingAt(id, 'documents'), 'Open list'),
     changed: () => make('alert', `Look at ${name} again, its figures changed after closing`, accountingAt(id, '', month), 'Open month'),
     invoice: () => make('invoice', count === 1 ? 'Our invoice is not paid yet' : `${count} of our invoices are not paid yet`, at('invoices'), 'Open invoices'),
     access: () => make('users', 'Give somebody access to the portal', at('access'), 'Add person'),
-    agreement: () => make('building', 'Enter the agreed services and the fee', at('data'), 'Enter'),
+    agreement: () => make('building', 'Enter the agreed services and the fee', at('services'), 'Enter'),
     task: () => make('check', title, at(''), 'Open client'),
   }[kind]();
 }

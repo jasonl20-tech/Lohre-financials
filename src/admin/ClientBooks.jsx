@@ -1,11 +1,10 @@
-// What stands in the books of a client, section by section: its transactions, what it sells and buys, and its reports.
+// What stands in the books of a client, section by section: its transactions, what it sells and what it buys.
 // It is read from QuickBooks when the section is opened, and kept for ten minutes. A row opens the transaction beside the page.
 import { useState } from 'react';
 import { useApi } from '../shared/api.js';
-import { dateText, dayText, exact, joined, mailto, monthLabel, plural } from '../shared/format.js';
+import { dayText, exact, joined, mailto, monthLabel, plural } from '../shared/format.js';
 import { Empty, Icon } from '../shared/ui.jsx';
-import { ONE_DAY, REPORTS, ReportTable } from './accounting/Reports.jsx';
-import { KINDS, Reading, Txn, accountName, titleOf, txnOf } from './accounting/parts.jsx';
+import { KINDS, Reading, Txn, accountName, amountOn, titleOf, txnOf } from './accounting/parts.jsx';
 import { lastMonths } from './work.jsx';
 
 const KEEP = 600;
@@ -25,7 +24,7 @@ export const Figures = ({ items }) => (
   <dl className="keyline">{items.map(([label, value, note], index) => <div key={index}><dt>{label}</dt><dd>{value}</dd>{note && <dd className="keyline-note">{note}</dd>}</div>)}</dl>
 );
 
-function MonthPicker({ today, month, choose }) {
+export function MonthPicker({ today, month, choose }) {
   const months = lastMonths(today, 24).reverse();
   const at = months.indexOf(month);
   const arrow = (by, icon, label) => <button type="button" aria-label={label} disabled={!months[at + by]} onClick={() => choose(months[at + by])}><Icon name={icon} /></button>;
@@ -60,7 +59,7 @@ export function Transactions({ client, books }) {
                 <td data-label="Kind">{joined(KINDS[item.entity] || item.type, item.number)}</td>
                 <td data-label="Account">{item.account}</td>
                 <td data-label="Category">{item.category ? accountName({ name: item.category }) : item.categories ? 'Several' : ''}</td>
-                <td data-label="Amount" className="num">{exact(item.amount, query.data.currency)}</td>
+                <td data-label="Amount" className="num">{exact(amountOn(query.data.accounts, item), query.data.currency)}</td>
               </tr>
             ))}
           </tbody>
@@ -141,34 +140,6 @@ function Trade({ client, side }) {
           </ul>
         </section>
       </div>
-    </>
-  );
-}
-
-// ---------- Reports ----------
-export function Reports({ client }) {
-  const [name, setName] = useState('ProfitAndLoss');
-  const [month, setMonth] = useState(`${client.today.slice(0, 7)}-01`);
-  const [range, setRange] = useState('year');
-  const query = useApi(`/clients/${client.id}/accounting/report?name=${name}&month=${month}&range=${range}`, { keep: KEEP });
-  const report = query.data;
-  return (
-    <>
-      <div className="client-bar">
-        <Choices label="Report" value={name} choose={setName} options={Object.entries(REPORTS).map(([key, [title]]) => [key, title])} />
-        {!ONE_DAY.includes(name) && <select className="input input-short" aria-label="Period" value={range} onChange={(event) => setRange(event.target.value)}><option value="year">Financial year so far</option><option value="month">One month</option></select>}
-        <MonthPicker today={client.today} month={month} choose={setMonth} />
-        <button className="btn btn-line" type="button" onClick={() => window.print()}>Print</button>
-      </div>
-      {!report ? <Reading query={query} /> : (
-        <section className="report">
-          <header className="report-title">
-            <h2>{REPORTS[name][0]}</h2>
-            <p className="sub">{joined(client.legal_name || client.name, report.from ? `${dateText(report.from)} to ${dateText(report.to)}` : `As of ${dateText(report.to)}`, report.currency)}</p>
-          </header>
-          <ReportTable report={report} />
-        </section>
-      )}
     </>
   );
 }

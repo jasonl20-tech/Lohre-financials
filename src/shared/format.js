@@ -7,6 +7,8 @@ export const SERVICES = {
   accounting: 'Monthly accounting', reports: 'Monthly reports', receivables: 'Receivables and payables', tax_records: 'Sales tax and VAT records',
   annual: 'Annual evaluation', setup: 'QuickBooks setup', migration: 'QuickBooks migration', cleanup: 'Cleanup and catch-up',
 };
+/** How often a service is billed. */
+export const EVERY = { month: 'Every month', quarter: 'Every quarter', year: 'Every year', once: 'Once' };
 export const BASES = { accrual: 'Accrual', cash: 'Cash' };
 /** What the tax number of a company is called in its country. */
 export const TAX_NUMBERS = { us: 'EIN', uk: 'VAT number', uae: 'TRN' };

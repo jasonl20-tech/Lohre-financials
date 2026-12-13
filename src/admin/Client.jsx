@@ -1,28 +1,26 @@
-// The page of one client: a coloured bar with its name and the sections, and below it the whole width for one section.
-// What stands in its books comes from QuickBooks; working on them has its own pages (accounting/).
+// The page of one client: a coloured bar with its name, the ways into its books and the sections, and below it one
+// section. What stands in its books comes from QuickBooks; working on them has its own pages (accounting/).
 import { useEffect, useState } from 'react';
-import { Link, useParams, useSearchParams } from 'react-router';
-import { onSubmit, post, useAction, useApi } from '../shared/api.js';
-import { Flag } from '../shared/Flag.jsx';
-import { COUNTRIES, STAGES, brief, joined } from '../shared/format.js';
-import { Avatar, Card, ConfirmButton, EmailField, Empty, Field, Icon, Loaded, Notice, Tabs } from '../shared/ui.jsx';
-import { Purchases, Reports, Sales, Transactions } from './ClientBooks.jsx';
+import { useParams, useSearchParams } from 'react-router';
+import { useApi } from '../shared/api.js';
+import { Loaded, Notice } from '../shared/ui.jsx';
 import Chat from './ClientChat.jsx';
+import Financials, { PARTS } from './ClientFinancials.jsx';
+import ClientHead, { IconButton } from './ClientHead.jsx';
 import History from './ClientHistory.jsx';
-import Invoices from './ClientInvoices.jsx';
-import Overview, { Notes } from './ClientOverview.jsx';
-import { ConnectResult, ConnectionCard, useBooks } from './QuickBooks.jsx';
+import Info, { PLACES } from './ClientInfo.jsx';
+import Overview from './ClientOverview.jsx';
+import Reports from './ClientReports.jsx';
+import { ConnectResult, useBooks } from './QuickBooks.jsx';
 import { Told } from './accounting/Accounting.jsx';
 import Details from './accounting/Details.jsx';
 import { Books } from './accounting/parts.jsx';
-import { CompanyForm, LinkPanel, People } from './parts.jsx';
-import { ToQuickBooks, accountingAt } from './work.jsx';
+import { accountingAt } from './work.jsx';
 
-const SECTIONS = {
-  overview: ['Overview', Overview], transactions: ['Transactions', Transactions], sales: ['Sales', Sales], purchases: ['Purchases', Purchases], reports: ['Reports', Reports],
-  messages: ['Messages', Messages], history: ['History', History], invoices: ['Our invoices', Invoices], data: ['Client data', Data], access: ['Portal access', Access],
-};
-const FROM_BOOKS = ['transactions', 'sales', 'purchases', 'reports']; // sections that only a connected client has
+const TABS = { overview: ['Overview', Overview], financials: ['Financials', Financials], reports: ['Reports', Reports], messages: ['Messages', Chat], info: ['Client info', Info] };
+const FROM_BOOKS = ['financials', 'reports']; // tabs that only a connected client has
+/** The tab an address belongs to: "sales" is a part of the financials, "billing" a place in the client info. */
+const tabOf = (section) => (PARTS[section] ? 'financials' : PLACES.includes(section) ? 'info' : section === 'history' ? 'overview' : section);
 
 export default function Client() {
   const { id } = useParams();
@@ -36,8 +34,9 @@ function Record({ client }) {
   const [told, setTold] = useState(null); // what was done last: { text, undo }
   const books = useBooks(id, client.archived_at);
   const connection = books.data?.connection;
-  const sections = Object.entries(SECTIONS).filter(([key]) => client.quickbooks || !FROM_BOOKS.includes(key));
-  const [label, View] = sections.find(([key]) => key === section)?.[1] || SECTIONS.overview;
+  const tabs = Object.entries(TABS).filter(([key]) => client.quickbooks || !FROM_BOOKS.includes(key));
+  const tab = tabs.some(([key]) => key === tabOf(section)) ? tabOf(section) : 'overview';
+  const [label, View] = section === 'history' ? ['History', History] : TABS[tab];
   useEffect(() => { document.title = `${client.name}, ${label} · Lohre & Co.`; }, [client.name, label]);
   const path = `/clients/${id}/accounting`;
   const txn = search.get('txn');
@@ -45,85 +44,18 @@ function Record({ client }) {
   const bar = told && <Told key={told.text} {...told} close={() => setTold(null)} />;
   return (
     <>
-      <header className="client-head">
-        <div className="client-top">
-          <Link className="client-back" to="/clients" aria-label="All clients" title="All clients"><Icon name="back" /></Link>
-          {client.picture ? <img className="avatar avatar-picture" src={`/api/clients/${id}/picture?v=${client.picture}`} alt="" /> : <Avatar name={client.name} />}
-          <div className="client-name">
-            <h1>{client.name}</h1>
-            <p><Flag country={client.country} />{joined(client.location, COUNTRIES[client.country], STAGES[client.stage], client.is_firm && 'Our own company', client.manager ? `Account manager ${client.manager}` : 'No account manager yet')}</p>
-          </div>
-          <div className="client-actions">
-            {connection && <button className="client-sync" type="button" disabled={books.reading || connection.status !== 'connected'} onClick={books.readAll} title="Read everything again">{books.reading || !connection.synced_at ? 'Reading from QuickBooks…' : `Synced ${brief(connection.synced_at)}`}</button>}
-            <ToQuickBooks connection={connection} path="homepage" className="btn btn-line">QuickBooks</ToQuickBooks>
-            {!client.archived_at && <Link className="btn btn-ink" to={accountingAt(id)}>Open accounting</Link>}
-          </div>
-        </div>
-        <Tabs items={sections.map(([key, [name]]) => ({ to: `/clients/${id}${key === 'overview' ? '' : `/${key}`}`, label: name, active: name === label, count: key === 'messages' ? client.unanswered : 0 }))} />
-      </header>
+      <ClientHead client={client} books={books} back={{ to: '/clients', label: 'All clients' }}
+        tabs={tabs.map(([key, [name]]) => ({ to: `/clients/${id}${key === 'overview' ? '' : `/${key}`}`, label: name, active: key === tab, count: key === 'messages' ? client.unanswered : 0 }))}>
+        {!client.archived_at && <IconButton icon="book" to={accountingAt(id)} label="Accounting" />}
+      </ClientHead>
       <div className="client-body">
         {client.archived_at && <Notice>This client is archived. Nobody of this company can sign in.</Notice>}
         <ConnectResult />
         {books.problem && <Notice>{books.problem}</Notice>}
         <Books value={{ id, path, client, connection, questions, tell: (text, undo) => setTold({ text, undo }) }}>
-          <View client={client} books={books} />
+          <View client={client} books={books} section={section} />
           {txn && connection ? <Details key={txn} txn={txn}>{bar}</Details> : bar}
         </Books>
-      </div>
-    </>
-  );
-}
-
-// ---------- Messages ----------
-function Messages({ client }) {
-  return <div className="grid grid-client"><Chat client={client} /><Notes client={client} /></div>;
-}
-
-// ---------- Client data ----------
-function Data({ client, books }) {
-  const save = useAction((fields) => post(`/clients/${client.id}`, fields), { done: 'The client data is saved.', onDone: () => window.scrollTo(0, 0) });
-  useEffect(() => { if (save.error) window.scrollTo(0, 0); }, [save.error]);
-  return (
-    <>
-      {save.note && <Notice kind="done">{save.note}</Notice>}
-      {save.error && <Notice>{save.error}</Notice>}
-      <CompanyForm company={client} onSave={save.run} busy={save.busy} />
-      <ConnectionCard client={client} books={books} />
-    </>
-  );
-}
-
-// ---------- Portal access ----------
-function Access({ client }) {
-  const path = `/clients/${client.id}`;
-  const [link, setLink] = useState(null);
-  const add = useAction((fields) => post(`${path}/people`, fields), { onDone: (result, _, form) => { setLink(result.link); form.reset(); } });
-  const archive = useAction((archived) => post(`${path}/archive`, { archived }));
-  const archived = Boolean(client.archived_at);
-  return (
-    <>
-      {(add.error || archive.error) && <Notice>{add.error || archive.error}</Notice>}
-      {link && <div className="grid"><LinkPanel key={link.url} link={link} /></div>}
-      <div className="grid grid-2">
-        <Card title="People with access">
-          {client.people.length ? <People people={client.people} path={`${path}/people`} onLink={setLink} protectedLink={() => archived} /> : <Empty>Nobody of this company can sign in yet.</Empty>}
-        </Card>
-        <div className="stack">
-          {!archived && (
-            <Card title="Add a person">
-              <form className="form" onSubmit={onSubmit(add.run)}>
-                <div className="form-row"><Field label="Name" name="name" required maxLength={120} /><EmailField /></div>
-                <div className="form-actions"><button className="btn btn-ink" type="submit" disabled={add.busy}>Add and create link</button></div>
-              </form>
-            </Card>
-          )}
-          <p>
-            {archived ? <button className="btn btn-line" type="button" disabled={archive.busy} onClick={() => archive.run(false)}>Restore client</button> : (
-              <ConfirmButton question={`Archive ${client.name}? Its people are signed out and cannot sign in any more. Books and messages stay, and you can restore the client at any time.`}
-                confirm="Archive client" onConfirm={() => archive.run(true)}>Archive client</ConfirmButton>
-            )}
-          </p>
-        </div>
       </div>
     </>
   );

@@ -180,16 +180,16 @@ async function nameSplits(read, accounts, items, from, to) {
 }
 
 /**
- * The ledger of some accounts between two days, the oldest entry first: { items, opening }.
+ * The ledger of some accounts between two days, the oldest entry first: { items, opening }. ids: null for all accounts.
  * items: category is the other side of the entry. An entry over several accounts has none, but categories with their names.
  *        amount is positive when money came in and negative when it went out, whatever kind the account is of.
  * opening: { [account]: what stood on it before the first day }. Income and cost accounts have none.
  */
 export async function readLedger(read, { accounts, ids, from, to, multicurrency = false }) {
-  if (!ids.length) return { items: [], opening: {} };
+  if (ids && !ids.length) return { items: [], opening: {} };
   const names = multicurrency ? HOME_AMOUNTS : AMOUNTS;
   const report = await read('reports/GeneralLedger', {
-    start_date: from, end_date: to, account: ids.join(','), columns: ['tx_date', 'txn_type', 'doc_num', 'name', 'memo', 'split_acc', 'is_cleared', ...Object.values(names)].join(','),
+    start_date: from, end_date: to, ...(ids && { account: ids.join(',') }), columns: ['tx_date', 'txn_type', 'doc_num', 'name', 'memo', 'split_acc', 'is_cleared', ...Object.values(names)].join(','),
   });
   const keys = (report.Columns?.Column || []).map((column) => (column.MetaData || []).find((entry) => entry.Name === 'ColKey')?.Value || column.ColType);
   const types = new Map(accounts.map((account) => [account.id, account.type]));
@@ -226,9 +226,23 @@ export async function readLedger(read, { accounts, ids, from, to, multicurrency 
   return { items: items.sort((a, b) => String(a.date).localeCompare(String(b.date))), opening };
 }
 
+/** Every transaction between two days once, the latest first. It stands under its bank, card, customer or supplier account if it has one. */
+export async function readJournal(read, accounts, from, to, multicurrency) {
+  const { items } = await readLedger(read, { accounts, ids: null, from, to, multicurrency });
+  const order = ['Bank', 'Credit Card', 'Accounts Receivable', 'Accounts Payable'];
+  const types = new Map(accounts.map((account) => [account.id, account.type]));
+  const rankOf = (item) => { const at = order.indexOf(types.get(item.account_id)); return at < 0 ? order.length : at; };
+  const found = new Map();
+  for (const item of items.reverse()) {
+    const txn = `${item.entity || item.type}/${item.id}`;
+    if (!found.has(txn) || rankOf(item) < rankOf(found.get(txn))) found.set(txn, item);
+  }
+  return [...found.values()];
+}
+
 // The accounts on which QuickBooks and its users park what nobody has assigned yet
 const UNSORTED = /^(uncategori[sz]ed (income|expenses?|assets?)|ask my accountant)$/i;
-const isParked = (account) => UNSORTED.test(account.name.split(':').at(-1));
+export const isParked = (account) => UNSORTED.test(account.name.split(':').at(-1));
 
 /** Transactions between two days that still need a category, the latest first, with how many there are in each month. */
 export async function readUnsorted(read, accounts, from, to, multicurrency) {
@@ -423,6 +437,60 @@ export async function readTaxes(read) {
   const percent = new Map(rates.map((rate) => [String(rate.Id), Number(rate.RateValue) || 0]));
   const rateOf = (list) => (list?.TaxRateDetail?.length ? list.TaxRateDetail.reduce((sum, entry) => sum + (percent.get(String(entry.TaxRateRef?.value)) || 0), 0) : null);
   return codes.map((code) => ({ id: String(code.Id), name: text(code.Name, 100), purchases: rateOf(code.PurchaseTaxRateList), sales: rateOf(code.SalesTaxRateList) }));
+}
+
+// ---------- Tax ----------
+// What counts as a sale and what as a purchase for the tax, and whether it adds to it or takes away from it
+const TAXED = { sales: { Invoice: 1, SalesReceipt: 1, CreditMemo: -1, RefundReceipt: -1, Deposit: 1 }, purchases: { Bill: 1, Purchase: 1, VendorCredit: -1 } };
+
+/**
+ * The tax on sales and, with VAT, on purchases between two days: { sales, purchases, items, more }, each side being
+ * { net, tax, rates: [{ name, net, tax }] }, in the currency of the company. items: every transaction behind it.
+ * Journal entries are not in it: QuickBooks does not say to which side their tax belongs.
+ */
+export async function readTax(read, accounts, from, to, vat) {
+  const money = new Set(accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type)).map((account) => account.id));
+  const sides = vat ? ['sales', 'purchases'] : ['sales'];
+  const rates = new Map((await all(read, 'TaxRate', '')).map((rate) => [String(rate.Id), text(rate.Name, 100)]));
+  const items = [];
+  let more = false;
+  await Promise.all(sides.flatMap((side) => Object.entries(TAXED[side]).map(async ([entity, direction]) => {
+    const rows = (await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${to}' orderby TxnDate desc maxresults 1000` })).QueryResponse?.[entity] || [];
+    more ||= rows.length === 1000;
+    for (const row of rows) {
+      const tax = Number(row.TxnTaxDetail?.TotalTax) || 0;
+      const lines = (row.TxnTaxDetail?.TaxLine || []).filter((line) => line.TaxLineDetail);
+      const booked = (row.Line || []).map((line) => line[line.DetailType]?.AccountRef?.value).filter(Boolean);
+      // Money put on the bank is a sale only with a tax, and paying off a card is no purchase
+      if ((entity === 'Deposit' && !tax && !lines.length) || (entity === 'Purchase' && booked.length && booked.every((id) => money.has(id)))) continue;
+      const sign = direction * (row.Credit ? -1 : 1) * (Number(row.ExchangeRate) || 1);
+      const net = round((Number(row.TotalAmt) || 0) - tax);
+      const parts = lines.map(({ Amount, TaxLineDetail: detail }) => ({ name: rates.get(String(detail.TaxRateRef?.value)) || `${detail.TaxPercent ?? 0}%`, net: Number(detail.NetAmountTaxable) || 0, tax: Number(Amount) || 0 }));
+      if (!parts.length && tax) parts.push({ name: `${net ? Math.round((tax / net) * 1000) / 10 : 0}%`, net, tax });
+      // Several American taxes lie on the same amount, VAT rates each on their own
+      const taxed = vat ? parts.reduce((sum, part) => sum + part.net, 0) : Math.max(0, ...parts.map((part) => part.net));
+      if (Math.abs(round(net - taxed)) > 0.01 && net - taxed > 0) parts.push({ name: null, net: round(net - taxed), tax: 0 });
+      const person = row.CustomerRef || row.VendorRef || row.EntityRef;
+      items.push({
+        side, entity, id: String(row.Id), date: text(row.TxnDate, 10), number: text(row.DocNumber, 40), name: text(person?.name, 120), memo: text(row.PrivateNote, 200),
+        net: round(net * sign), tax: round(tax * sign), parts: parts.map((part) => ({ name: part.name, net: round(part.net * sign), tax: round(part.tax * sign) })),
+      });
+    }
+  })));
+  const sumOf = (side) => {
+    const own = items.filter((item) => item.side === side);
+    const byRate = new Map();
+    for (const part of own.flatMap((item) => item.parts)) {
+      const known = byRate.get(part.name) || { name: part.name, net: 0, tax: 0 };
+      byRate.set(part.name, { ...known, net: round(known.net + part.net), tax: round(known.tax + part.tax) });
+    }
+    const add = (field) => round(own.reduce((sum, item) => sum + item[field], 0));
+    return { net: add('net'), tax: add('tax'), rates: [...byRate.values()].sort((a, b) => b.tax - a.tax || b.net - a.net) };
+  };
+  return {
+    sales: sumOf('sales'), purchases: vat ? sumOf('purchases') : null, more,
+    items: items.map(({ parts, ...item }) => ({ ...item, rates: [...new Set(parts.map((part) => part.name).filter(Boolean))] })).sort((a, b) => String(b.date).localeCompare(String(a.date))),
+  };
 }
 
 // ---------- Reports ----------

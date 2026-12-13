@@ -1,16 +1,16 @@
 // The sheet of one account: its months, what stood on it before, every entry with debit, credit and the balance after
-// it. The category of an entry is changed right here. Bank and card accounts are compared with the bank's statement.
+// it. The other account of an entry is changed right here.
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import { onSubmit, post, useAction, useApi } from '../../shared/api.js';
-import { dateText, dayText, exact, figure, joined, money, monthLabel } from '../../shared/format.js';
-import { Empty, Icon, Notice } from '../../shared/ui.jsx';
-import { ToQuickBooks, lastDay, shiftMonth } from '../work.jsx';
-import { AccountOptions, CategoryForm, Clips, KINDS, Reading, Screen, TYPES, Txn, accountName, fileAt, isCategory, isMoney, titleOf, txnOf, useAccounts, useClient, useMonth, useMove } from './parts.jsx';
+import { useApi } from '../../shared/api.js';
+import { dayText, exact, figure, joined, money, monthLabel, plural } from '../../shared/format.js';
+import { Empty, Icon } from '../../shared/ui.jsx';
+import { lastDay, shiftMonth } from '../work.jsx';
+import { AccountOptions, CategoryForm, Clips, KINDS, PdfButton, Reading, Screen, Search, TYPES, Txn, accountName, isCategory, isMoney, titleOf, txnOf, useAccounts, useClient, useMonth, useMove } from './parts.jsx';
 
-export default function Sheet({ accountId }) {
-  const { path, month, client, connection, currency, at } = useClient();
+export default function Sheet({ item: accountId }) {
+  const { path, month, client, currency, at } = useClient();
   const navigate = useNavigate();
   const overview = useAccounts(month);
   const address = `${path}/sheet?account=${accountId}&month=${month}`;
@@ -18,23 +18,18 @@ export default function Sheet({ accountId }) {
   const account = query.data?.account || overview.data?.accounts.find((entry) => entry.id === accountId);
   const closed = client.months.find((entry) => entry.month === month)?.state === 'closed';
   const sheet = query.data;
-  const sum = (side) => sheet.items.reduce((total, item) => total + item[side], 0);
   return (
-    <Screen title={account ? accountName(account) : 'Account'} back={{ to: at('accounts'), label: 'All accounts' }}
+    <Screen title={account ? accountName(account) : 'Account'} heading={account ? accountName(account) : 'Account'} back={{ to: at(''), label: 'Back to posting' }}
       sub={account && joined(account.number, TYPES[account.type] || account.type, `${monthLabel(month)}${closed ? ', closed' : ''}`)}
       actions={overview.data && (
-        <select className="input input-short" aria-label="Another account" value={accountId} onChange={(event) => navigate(at(`accounts/${event.target.value}`))}><AccountOptions accounts={overview.data.accounts} /></select>
+        <>
+          <select className="input input-short" aria-label="Another account" value={accountId} onChange={(event) => navigate(at(`accounts/${event.target.value}`))}><AccountOptions accounts={overview.data.accounts} /></select>
+          <PdfButton title={account ? accountName(account) : 'Account'} period={joined(monthLabel(month), currency)} until={lastDay(month)} report={sheet && reportOf(sheet, month)} />
+        </>
       )}>
       {account && overview.data && <Months account={account} overview={overview.data} />}
       {!sheet ? <Reading query={query} /> : (
         <>
-          <dl className="tiles tiles-4 totals">
-            <div className="tile"><dt className="tile-name">Opening, {dayText(sheet.month)}</dt><dd className="tile-number">{exact(sheet.opening, currency)}</dd></div>
-            <div className="tile"><dt className="tile-name">Debit</dt><dd className="tile-number">{exact(sum('debit'), currency)}</dd></div>
-            <div className="tile"><dt className="tile-name">Credit</dt><dd className="tile-number">{exact(sum('credit'), currency)}</dd></div>
-            <div className="tile"><dt className="tile-name">Closing, {dayText(lastDay(month))}</dt><dd className="tile-number">{exact(sheet.closing, currency)}</dd></div>
-          </dl>
-          {isMoney(account) && <Statement key={`${accountId}/${month}`} sheet={sheet} connection={connection} />}
           <Entries key={address} address={address} sheet={sheet} locked={closed} />
         </>
       )}
@@ -42,13 +37,22 @@ export default function Sheet({ accountId }) {
   );
 }
 
+/** The sheet as a table for the PDF. */
+const reportOf = ({ items, opening, closing }, month) => ({
+  columns: ['', 'Debit', 'Credit', 'Balance'],
+  rows: [
+    { kind: 'head', level: 0, cells: [`${dayText(month)}  Opening balance`, '', '', figure(opening)] },
+    ...items.map((item) => ({ kind: 'line', level: 0, cells: [`${item.date ? dayText(item.date) : ''}  ${joined(titleOf(item), item.number, item.category && accountName({ name: item.category }))}`, item.debit ? figure(item.debit) : '', item.credit ? figure(item.credit) : '', figure(item.balance)] })),
+    { kind: 'total', level: 0, cells: [`${dayText(lastDay(month))}  Closing balance`, ...['debit', 'credit'].map((side) => figure(items.reduce((sum, item) => sum + item[side], 0))), figure(closing)] },
+  ],
+});
+
 // ---------- Months ----------
 /** Twelve months of the account side by side; each opens its sheet. The arrows lead to the twelve before and after. */
-function Months({ account, overview: { months, values, statements } }) {
+function Months({ account, overview: { months, values } }) {
   const { month, today, currency } = useClient();
   const choose = useMonth();
   const next = shiftMonth(months.at(-1), 1);
-  const agrees = (wanted, value) => { const found = statements.find((entry) => entry.account_id === account.id && entry.month === wanted); return found && Number(found.balance) === value; };
   return (
     <nav className="months" aria-label="Months">
       <button type="button" aria-label="Earlier months" onClick={() => choose(shiftMonth(months[0], -1))}><Icon name="left" /></button>
@@ -56,34 +60,13 @@ function Months({ account, overview: { months, values, statements } }) {
         const value = values[account.id]?.[index] || 0;
         return (
           <button className="month" type="button" key={entry} aria-current={entry === month || undefined} title={`${monthLabel(entry)}: ${exact(value, currency)}`} onClick={() => choose(entry)}>
-            <span>{monthLabel(entry, 'short')}{(index === 0 || entry.endsWith('-01-01')) && ` ${entry.slice(0, 4)}`}{agrees(entry, value) && <Icon name="check" />}</span>
+            <span>{monthLabel(entry, 'short')}{(index === 0 || entry.endsWith('-01-01')) && ` ${entry.slice(0, 4)}`}</span>
             <strong>{value ? money(value, currency, Math.abs(value) >= 10_000) : '–'}</strong>
           </button>
         );
       })}
       <button type="button" aria-label="Later months" disabled={next > today} onClick={() => choose(next)}><Icon name="right" /></button>
     </nav>
-  );
-}
-
-// ---------- The bank's statement ----------
-function Statement({ sheet, connection }) {
-  const { path, month, currency } = useClient();
-  const { account, statement, statements, closing, items } = sheet;
-  const save = useAction((fields) => post(`${path}/statement`, { ...fields, account: account.id, month }));
-  const apart = statement && Math.round((Number(statement.balance) - closing) * 100) / 100;
-  const left = items.filter((item) => !item.reconciled).length;
-  return (
-    <form className="compare" onSubmit={onSubmit(save.run)}>
-      <label htmlFor="balance">Balance on the bank’s statement, {dayText(lastDay(month))}</label>
-      <input className="input" id="balance" name="balance" inputMode="decimal" autoComplete="off" placeholder={figure(0)} defaultValue={statement ? figure(statement.balance) : ''} />
-      <button className="btn btn-line" type="submit" disabled={save.busy}>Compare</button>
-      <p>
-        {save.error ? <span className="late">{save.error}</span> : statement && (apart ? <strong className="late">{exact(Math.abs(apart), currency)} {apart > 0 ? 'more' : 'less'} at the bank</strong> : <strong className="state state-done"><Icon name="check" />Agrees</strong>)}
-        {statements.map((file) => <a key={file.id} href={fileAt(path, file.id)} target="_blank" rel="noreferrer">{file.name}</a>)}
-      </p>
-      <p className="compare-side">{items.length > 0 && (left ? `${items.length - left} of ${items.length} reconciled` : 'All reconciled')}<ToQuickBooks connection={connection} path="reconcile">Reconcile in QuickBooks</ToQuickBooks></p>
-    </form>
   );
 }
 
@@ -114,10 +97,7 @@ function Entries({ address, sheet, locked }) {
   if (!items.length) return <Empty>Nothing was recorded on this account in {monthLabel(month)}.</Empty>;
   return (
     <>
-      <div className="find">
-        <input className="input" type="search" placeholder="Find by name, text, number or amount" aria-label="Find an entry" value={text} onChange={(event) => setText(event.target.value)} />
-        <button className="btn-text btn-text-quiet" type="button" onClick={() => window.print()}>Print or save as PDF</button>
-      </div>
+      <div className="client-bar"><Search value={text} onChange={setText} /><span className="row-meta">{plural(list.length, 'entry', 'entries')}</span></div>
       <table className="sheet">
         <thead>
           <tr><th scope="col">Date</th><th scope="col">Entry</th><th scope="col">Other account</th><th scope="col"><span className="sr-only">Documents</span></th><th scope="col" className="num">Debit</th><th scope="col" className="num">Credit</th><th scope="col" className="num">Balance</th>{atBank && <th scope="col" title="Reconciled in QuickBooks"><Icon name="check" /><span className="sr-only">Reconciled</span></th>}</tr>

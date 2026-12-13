@@ -17,8 +17,8 @@ export const useCounts = () => useApi('/counts', { every: 30 }).data || {};
 
 const signOut = () => post('/logout').finally(() => window.location.replace('/login/'));
 
-/** Sidebar and page. head stands above the navigation. The count of an entry is a number, or the name of one that the server keeps. */
-export function Frame({ nav, head, className = '', children }) {
+/** Sidebar and page. The count of an entry is a number, or the name of one that the server keeps. */
+function Frame({ nav, children }) {
   const { person } = useSession();
   const counts = useCounts();
   const { pathname } = useLocation();
@@ -28,7 +28,6 @@ export function Frame({ nav, head, className = '', children }) {
     <div className="shell">
       <aside className="side">
         <Link className="side-logo" to="/"><img src="/assets/logo-white.svg" alt="Lohre & Co. Financial Group" width="170" height="40" /></Link>
-        {head}
         <nav className="side-nav" aria-label="Main">
           {nav.map((item) => (
             <NavLink key={item.label} className="side-link" to={item.to} end={item.to === '/' || item.end}>
@@ -45,7 +44,7 @@ export function Frame({ nav, head, className = '', children }) {
           <button className="side-out" type="button" onClick={signOut}><Icon name="logout" /><span>Sign out</span></button>
         </div>
       </aside>
-      <main className={`main ${className}`}>{children}</main>
+      <main className="main">{children}</main>
     </div>
   );
 }
@@ -56,7 +55,7 @@ const NotFound = () => (
   </Page>
 );
 
-function App({ area, nav, pages, framed = {}, who }) {
+function App({ area, nav, pages, who }) {
   const { pathname } = useLocation();
   const [user, setUser] = useState(boot.user);
   if (!boot.available) return <Unavailable area={area} />;
@@ -66,7 +65,6 @@ function App({ area, nav, pages, framed = {}, who }) {
   return (
     <Session value={{ user, setUser, person: who(user) }}>
       <Routes>
-        {Object.entries(framed).map(([path, Component]) => <Route key={path} path={path} element={<Component />} />)}
         <Route element={<Frame nav={nav}><Outlet /></Frame>}>
           {Object.entries(pages).map(([path, Component]) => <Route key={path} path={path} element={<Component />} />)}
           <Route path="*" element={<NotFound />} />
@@ -77,8 +75,7 @@ function App({ area, nav, pages, framed = {}, who }) {
 }
 
 /**
- * nav: entries of the sidebar; pages: { path: Component }; framed: the same for pages that bring their own Frame;
- * who(user): { name, detail } below the navigation.
+ * nav: entries of the sidebar; pages: { path: Component }; who(user): { name, detail } below the navigation.
  */
 export function start(options) {
   const client = new QueryClient({

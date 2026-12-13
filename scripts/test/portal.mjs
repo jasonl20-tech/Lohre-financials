@@ -58,11 +58,15 @@ try {
   check('the record is saved', (await admin('POST', base, record)).ok);
   const read = await admin('GET', base);
   check('the record reads back', read.monthly_fee === '1450.00' && read.services.join() === 'accounting,annual' && read.client_since === '2025-03-01' && read.year_end === 3 && read.website === 'https://example.test', read);
+  const terms = { accounting: { fee: '400', every: 'month', since: '2026-01-01' }, annual: { fee: '1,200', every: 'year' }, nonsense: { fee: '9' } };
+  await admin('POST', base, { ...record, service_terms: terms, billing_name: 'Holding', billing_email: 'bills@example.test', billing_address: 'One\nTwo' });
+  const agreed = await admin('GET', base);
+  check('services keep their fee, and the monthly ones add up', agreed.monthly_fee === '400.00' && agreed.service_terms.accounting.since === '2026-01-01' && agreed.service_terms.annual.fee === '1200' && !agreed.service_terms.nonsense && agreed.billing_name === 'Holding' && agreed.billing_address === 'One\nTwo', agreed);
+  check('a wrong fee of a service is refused', (await admin('POST', base, { ...record, service_terms: { accounting: { fee: 'much' } } })).status === 422);
   check('a wrong fee is refused', (await admin('POST', base, { ...record, monthly_fee: 'much' })).status === 422);
 
   check('the list knows which month is to close', (await admin('GET', '/clients')).clients.find((client) => client.id === ids.clients[0])?.books.first?.month === month);
   const books = `${base}/accounting`;
-  check('a step is ticked and the client sees the progress', (await admin('POST', `${books}/step`, { month, step: 'bank', done: true })).ok && (await one('GET', '/overview')).periods[0]?.progress === 11);
   check('a wrong amount is refused', (await admin('POST', `${books}/close`, { month, revenue: 'a lot' })).status === 422);
   check('a running month cannot be closed', (await admin('POST', `${books}/close`, { month: monthOf(today()) })).status === 422);
   check('a month is closed', (await admin('POST', `${books}/close`, { month, revenue: '18,640.50', expenses: '9100', summary: 'All accounts reconciled' })).ok);

@@ -12,7 +12,7 @@ const round = (value) => Math.round(value * 100) / 100 || 0;
 const amount = (value) => (round(value) ? round(value).toFixed(2) : '');
 const dayBefore = (date) => new Date(Date.parse(date) - 86_400_000).toISOString().slice(0, 10);
 
-const LABELS = { BillPayment: 'Bill Payment (Check)', JournalEntry: 'Journal Entry' };
+const LABELS = { CreditMemo: 'Credit Memo', VendorCredit: 'Vendor Credit', BillPayment: 'Bill Payment (Check)', JournalEntry: 'Journal Entry' };
 const labelOf = (entry) => (entry.kind === 'Purchase' ? { Check: 'Check', CreditCard: 'Credit Card Expense' }[entry.PaymentType] || 'Expense' : LABELS[entry.kind] || entry.kind);
 const personOf = (entry) => entry.EntityRef || entry.CustomerRef || entry.VendorRef;
 const nameOf = (entry) => personOf(entry)?.name || '';
@@ -28,11 +28,13 @@ function postings(entry, accountOf, taxAccount) {
   const receivables = accountOf('Accounts Receivable');
   const payables = accountOf('Accounts Payable');
   return {
-    Purchase: () => [[entry.AccountRef.value, -total], ...lines(1)],
+    Purchase: () => [[entry.AccountRef.value, entry.Credit ? total : -total], ...lines(entry.Credit ? -1 : 1)],
     Deposit: () => [[entry.DepositToAccountRef.value, total], ...lines(-1)],
     Invoice: () => [[receivables, total], ...lines(-1)],
     Payment: () => [[entry.DepositToAccountRef.value, total], [receivables, -total]],
+    CreditMemo: () => [[receivables, -total], ...lines(1)],
     Bill: () => [[payables, -total], ...lines(1)],
+    VendorCredit: () => [[payables, total], ...lines(-1)],
     BillPayment: () => [[(entry.CheckPayment?.BankAccountRef || entry.CreditCardPayment?.CCAccountRef).value, -total], [payables, total]],
     Transfer: () => [[entry.ToAccountRef.value, total], [entry.FromAccountRef.value, -total]],
     JournalEntry: () => lines(1),
@@ -160,7 +162,7 @@ export function sampleBooks(ledger, store) {
     },
     GeneralLedger(query) {
       const keys = query.columns.split(',');
-      const rows = query.account.split(',').map((id) => byId.get(id)).filter(Boolean).map((account) => {
+      const rows = (query.account ? query.account.split(',').map((id) => byId.get(id)).filter(Boolean) : ledger.accounts).map((account) => {
         const sign = isDebit(account) ? 1 : -1;
         let balance = isYearly(account.AccountType) ? 0 : moved(account, START, dayBefore(query.start_date));
         const data = isYearly(account.AccountType) ? [] : [row(keys.map((key, index) => (index ? (key === 'rbal_nat_amount' ? amount(balance) : '') : 'Beginning Balance')))];
@@ -228,7 +230,7 @@ export function sampleBooks(ledger, store) {
   }
 
   // ---------- Changes ----------
-  const nextId = () => String(Math.max(1000, ...ledger.entries.map((entry) => Number(entry.Id)), ...ledger.files.map((file) => Number(file.Id)), ...ledger.vendors.concat(ledger.customers).map((person) => Number(person.Id))) + 1);
+  const nextId = () => String(Math.max(1000, ...ledger.entries.map((entry) => Number(entry.Id)), ...ledger.files.map((file) => Number(file.Id)), ...ledger.accounts.map((account) => Number(account.Id) || 0), ...ledger.vendors.concat(ledger.customers).map((person) => Number(person.Id))) + 1);
   const invoiceOf = (line) => line.LinkedTxn?.map(({ TxnId, TxnType }) => ledger.entries.find((entry) => entry.Id === TxnId && entry.kind === TxnType))[0];
 
   /** A new entry with everything that QuickBooks adds to it: names, the tax, the total and what is open. */
@@ -252,7 +254,7 @@ export function sampleBooks(ledger, store) {
   /** A payment lowers what is open; deleting it brings that back. */
   const settle = (entry, sign) => { if (['Payment', 'BillPayment'].includes(entry.kind)) for (const line of entry.Line || []) { const open = invoiceOf(line); if (open) open.Balance = round(open.Balance + sign * Number(line.Amount)); } };
 
-  const listOf = (entity) => ({ Vendor: ledger.vendors, Customer: ledger.customers, Attachable: ledger.files })[entity] || ledger.entries;
+  const listOf = (entity) => ({ Account: ledger.accounts, Vendor: ledger.vendors, Customer: ledger.customers, Attachable: ledger.files })[entity] || ledger.entries;
   return {
     async read(path, query = {}) {
       const [first, second] = path.split('/');
@@ -280,10 +282,12 @@ export function sampleBooks(ledger, store) {
         await store.save(ledger);
         return { [entity]: { Id: gone.Id, status: 'Deleted' } };
       }
-      if (object.Id) list[at] = { ...(isEntry ? object : { ...list[at], ...object }), SyncToken: String(Number(object.SyncToken) + 1) };
+      // Without the tax in it, QuickBooks works it out anew
+      const isAnew = isEntry && object.GlobalTaxCalculation && !object.TxnTaxDetail;
+      if (object.Id) list[at] = { ...(isEntry ? (isAnew ? complete(entity, { ...object, TotalAmt: undefined }) : object) : { ...list[at], ...object }), SyncToken: String(Number(object.SyncToken) + 1) };
       else {
         if (object.DisplayName && ledger.vendors.concat(ledger.customers).some((person) => person.DisplayName.toLowerCase() === object.DisplayName.toLowerCase())) throw new IntuitError('taken', object.DisplayName);
-        const made = { ...(isEntry ? { kind: entity, cleared: '', ...complete(entity, object) } : { Active: true, ...object }), Id: nextId(), SyncToken: '0' };
+        const made = { ...(isEntry ? { kind: entity, cleared: '', ...complete(entity, object) } : { Active: true, ...(entity === 'Account' && { FullyQualifiedName: object.Name }), ...object }), Id: nextId(), SyncToken: '0' };
         at = list.push(made) - 1;
         settle(made, -1);
         if (request) ledger.requests = { ...ledger.requests, [request]: made.Id };

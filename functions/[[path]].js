@@ -3,6 +3,7 @@
 // Requests for the public website pass on to its finished pages.
 import * as account from './_app/account.js';
 import * as accounting from './_app/accounting.js';
+import * as bank from './_app/bank.js';
 import * as admin from './_app/admin.js';
 import { AREAS, currentUser } from './_app/auth.js';
 import * as billing from './_app/billing.js';
@@ -60,18 +61,18 @@ const ROUTES = {
     ['POST', '/clients/:id/notes', clients.noteAdd],
     ['DELETE', '/clients/:id/notes/:note', clients.noteRemove],
     ['GET', '/clients/:id/accounting', accounting.accounting],
-    ['POST', '/clients/:id/accounting/step', accounting.stepSave],
-    ['POST', '/clients/:id/accounting/request', accounting.requestSave],
     ['POST', '/clients/:id/accounting/close', accounting.monthClose],
     ['POST', '/clients/:id/accounting/open', accounting.monthOpen],
-    ['GET', '/clients/:id/accounting/check', accounting.check],
+    ['GET', '/clients/:id/accounting/bank', bank.bank],
+    ['POST', '/clients/:id/accounting/bank', bank.post],
+    ['POST', '/clients/:id/accounting/bank/lines', bank.linesAdd],
+    ['POST', '/clients/:id/accounting/bank/lines/remove', bank.linesRemove],
     ['GET', '/clients/:id/accounting/accounts', accounting.accounts],
     ['GET', '/clients/:id/accounting/sheet', accounting.sheet],
     ['GET', '/clients/:id/accounting/entry', accounting.entry],
     ['GET', '/clients/:id/accounting/transactions', accounting.transactions],
-    ['GET', '/clients/:id/accounting/unpaid', accounting.unpaid],
+    ['POST', '/clients/:id/accounting/account', posting.accountAdd],
     ['GET', '/clients/:id/accounting/trade', accounting.trade],
-    ['GET', '/clients/:id/accounting/unsorted', accounting.unsorted],
     ['POST', '/clients/:id/accounting/category', accounting.categorySave],
     ['POST', '/clients/:id/accounting/question', accounting.questionAsk],
     ['POST', '/clients/:id/accounting/question/done', accounting.questionDone],
@@ -84,7 +85,6 @@ const ROUTES = {
     ['GET', '/clients/:id/accounting/documents/file', documents.documentFile],
     ['POST', '/clients/:id/accounting/documents/attach', documents.documentAttach],
     ['POST', '/clients/:id/accounting/documents/settle', documents.documentSettle],
-    ['POST', '/clients/:id/accounting/statement', documents.statementSave],
     ['GET', '/clients/:id/quickbooks', quickbooks.ofClient],
     ['POST', '/clients/:id/quickbooks/sync', quickbooks.sync],
     ['POST', '/clients/:id/quickbooks/disconnect', quickbooks.disconnect],

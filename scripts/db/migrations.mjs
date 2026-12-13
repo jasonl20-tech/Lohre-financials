@@ -393,4 +393,41 @@ export const migrations = [
        )`,
     ],
   },
+  {
+    id: '012_services_and_billing',
+    statements: [
+      // service_terms: what was agreed for each service, { accounting: { fee: '450.00', every: 'month', since: '2026-12-01' } }.
+      // The billing fields say whom our own invoices go to; empty ones mean the company itself.
+      `ALTER TABLE portal.clients
+         ADD COLUMN service_terms jsonb NOT NULL DEFAULT '{}',
+         ADD COLUMN billing_name text,
+         ADD COLUMN billing_email text,
+         ADD COLUMN billing_address text`,
+      // The one fee of before belongs to the first service
+      `UPDATE portal.clients SET service_terms = jsonb_build_object(services[1], jsonb_build_object('fee', monthly_fee::text, 'every', 'month'))
+       WHERE monthly_fee IS NOT NULL AND cardinality(services) > 0`,
+    ],
+  },
+  {
+    id: '013_bank_lines',
+    statements: [
+      // Lines of bank statements that were imported here. txn: the transaction in QuickBooks a line was posted as, or was
+      // found as, such as 'Purchase/145'; empty while it waits to be posted. key: the same line is never imported twice.
+      `CREATE TABLE portal.bank_lines (
+         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+         client_id uuid NOT NULL REFERENCES portal.clients (id) ON DELETE CASCADE,
+         account_id text NOT NULL,
+         date date NOT NULL,
+         text text NOT NULL,
+         amount numeric(14, 2) NOT NULL CHECK (amount <> 0),
+         key text NOT NULL,
+         import uuid NOT NULL,
+         txn text,
+         added_by uuid REFERENCES portal.users (id) ON DELETE SET NULL,
+         added_at timestamptz NOT NULL DEFAULT now(),
+         UNIQUE (client_id, account_id, key)
+       )`,
+      `CREATE INDEX bank_lines_open ON portal.bank_lines (client_id) WHERE txn IS NULL`,
+    ],
+  },
 ];

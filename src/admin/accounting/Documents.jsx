@@ -1,52 +1,35 @@
-// Invoices and bills: the documents the client sent and what is to be done with each of them, and what is not paid yet.
+// The documents the client sent, and what is to be done with each of them.
 // The files themselves are kept in QuickBooks, attached to their transaction.
 import { useState } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { onSubmit, post, useAction, useApi } from '../../shared/api.js';
 import { brief, dateText, dayText, exact, joined, monthLabel, plural } from '../../shared/format.js';
 import Upload, { DOCUMENTS } from '../../shared/Upload.jsx';
-import { Card, Empty, Field, Icon, Notice } from '../../shared/ui.jsx';
-import { ToQuickBooks, lastMonths } from '../work.jsx';
+import { Card, Empty, Icon, Notice } from '../../shared/ui.jsx';
+import { lastMonths } from '../work.jsx';
 import { ENTRY_KINDS, EntryForm } from './Entry.jsx';
-import { AccountOptions, KINDS, Reading, Screen, Txn, accountName, fileAt, titleOf, txnOf, useClient } from './parts.jsx';
+import { AccountOptions, KINDS, Picks, Reading, Screen, Search, Txn, accountName, fileAt, titleOf, txnOf, useClient } from './parts.jsx';
 
 const isOpen = (file) => !file.settled_at && !file.entries.length;
 
 export default function Documents({ item }) {
-  return /^\d+$/.test(item) ? <Document key={item} number={item} /> : <Lists show={['invoices', 'bills', 'all'].includes(item) ? item : ''} />;
+  return /^\d+$/.test(item) ? <Document key={item} number={item} /> : <Lists show={item === 'all'} />;
 }
 
 // ---------- The lists ----------
 function Lists({ show }) {
-  const { path, at } = useClient();
+  const { path, at, client } = useClient();
   const files = useApi(`${path}/documents`);
-  const unpaid = useApi(`${path}/unpaid`);
   const [adding, setAdding] = useState(false);
   const waiting = files.data?.documents.filter(isOpen);
-  const { invoices, bills } = unpaid.data || {};
-  const total = (list) => {
-    if (!list) return '…';
-    // Amounts in several currencies cannot be added up
-    const currencies = new Set(list.items.map((entry) => entry.currency || unpaid.data.currency));
-    return currencies.size > 1 ? `${list.count} open` : exact(list.items.reduce((sum, entry) => sum + entry.amount, 0), [...currencies][0] || unpaid.data.currency);
-  };
-  const late = (list) => list && joined(plural(list.count, 'open', 'open'), list.overdue > 0 && `${list.overdue} late`);
-  const tiles = [
-    ['', 'To assign', waiting?.length ?? '…', 'Documents without a transaction'],
-    ['invoices', 'Customers owe', total(invoices), late(invoices)],
-    ['bills', 'Owed to suppliers', total(bills), late(bills)],
-    ['all', 'All documents', files.data?.documents.length ?? '…', 'Assigned and settled ones too'],
-  ];
   return (
-    <Screen title="Invoices and bills" actions={<button className="btn btn-line" type="button" onClick={() => setAdding(!adding)}>{adding ? 'Close' : 'Add documents'}</button>}>
-      {adding && <Card className="card-narrow"><Upload path={`${path}/documents`} onSent={() => files.refetch()} /></Card>}
-      <nav className="tiles tiles-4" aria-label="Lists">
-        {tiles.map(([key, name, number, note]) => (
-          <Link className="tile" key={key} to={at(`documents${key && `/${key}`}`)} aria-current={key === show ? 'page' : undefined}><span className="tile-name">{name}</span><strong className="tile-number">{number}</strong><span className="tile-note">{note}</span></Link>
-        ))}
-      </nav>
-      {show === 'invoices' || show === 'bills' ? (unpaid.data ? <Unpaid kind={show} list={unpaid.data[show]} {...unpaid.data} /> : <Reading query={unpaid} />)
-        : !files.data ? <Reading query={files} /> : show === 'all' ? <All files={files.data.documents} /> : <Waiting files={waiting} />}
+    <Screen title="Documents">
+      <div className="client-bar">
+        <Picks label="Lists" items={[[at('documents'), 'To assign', !show, waiting?.length], [at('documents/all'), 'All documents', Boolean(show)]]} />
+        {!client.archived && <button className="btn btn-line client-bar-end" type="button" onClick={() => setAdding(!adding)}>{adding ? 'Close' : <><Icon name="plus" />Add documents</>}</button>}
+      </div>
+      {adding && <div className="screen-form"><Upload path={`${path}/documents`} onSent={() => files.refetch()} /></div>}
+      {!files.data ? <Reading query={files} /> : show ? <All files={files.data.documents} /> : <Waiting files={waiting} />}
     </Screen>
   );
 }
@@ -54,19 +37,21 @@ function Lists({ show }) {
 const sender = (file) => joined(file.from_client ? file.sent_by || 'The client' : file.sent_by || 'Added in QuickBooks', brief(file.sent_at));
 
 function Waiting({ files }) {
-  const { at } = useClient();
+  const { path, at } = useClient();
   if (!files.length) return <Empty>Every document is assigned. What the client sends in the portal appears here.</Empty>;
   return (
-    <ul className="tiles tiles-files">
-      {files.map((file) => (
-        <li key={file.id}>
-          <Link className="tile" to={at(`documents/${file.id}`)}>
-            <Icon name="file" /><span className="tile-note">{DOCUMENTS[file.kind] || 'Not sorted yet'}</span><strong className="tile-title">{file.name}</strong>
-            {file.note && <span>{file.note}</span>}<span className="tile-note">{sender(file)}</span>
-          </Link>
-        </li>
-      ))}
-    </ul>
+    <table className="sheet">
+      <thead><tr><th scope="col">Document</th><th scope="col">What it is</th><th scope="col">Note</th><th scope="col">Sent</th><th scope="col"><span className="sr-only">Assign</span></th></tr></thead>
+      <tbody>
+        {files.map((file) => (
+          <tr key={file.id}>
+            <th scope="row"><Link className="txn" to={at(`documents/${file.id}`)}><strong>{file.name}</strong></Link></th>
+            <td data-label="What it is">{DOCUMENTS[file.kind] || 'Not said'}</td><td data-label="Note">{file.note}</td><td data-label="Sent">{sender(file)}</td>
+            <td className="num sheet-actions"><a className="btn-text btn-text-quiet" href={fileAt(path, file.id)} target="_blank" rel="noreferrer">Open file</a><Link className="btn-text" to={at(`documents/${file.id}`)}>Assign</Link></td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
   );
 }
 
@@ -78,7 +63,7 @@ function All({ files }) {
   if (!files.length) return <Empty>No document has been sent yet.</Empty>;
   return (
     <>
-      <div className="find"><input className="input" type="search" placeholder="Find a document" aria-label="Find a document" value={text} onChange={(event) => setText(event.target.value)} /></div>
+      <div className="client-bar"><Search label="Find a document" value={text} onChange={setText} /></div>
       <ul className="plain-list">
         {list.map((file) => (
           <li key={file.id}>
@@ -91,30 +76,6 @@ function All({ files }) {
           </li>
         ))}
       </ul>
-    </>
-  );
-}
-
-function Unpaid({ kind, list, today, currency }) {
-  const { client, connection, at } = useClient();
-  const isBill = kind === 'bills';
-  if (!list.count) return <Empty>{isBill ? 'Every bill is paid.' : 'Every invoice is paid.'}</Empty>;
-  return (
-    <>
-      <ul className="plain-list">
-        {list.items.map((entry) => (
-          <li key={entry.id}>
-            <Txn item={{ entity: isBill ? 'Bill' : 'Invoice', id: entry.id }} className="plain-main"><strong>{entry.name || 'Without a name'}</strong><span>{joined(entry.number && `No. ${entry.number}`, entry.date && dayText(entry.date))}</span></Txn>
-            <span className="plain-side">
-              {entry.due && (entry.due < today ? <span className="late">{plural(Math.round((Date.parse(today) - Date.parse(entry.due)) / 86_400_000), 'day')} late</span> : <span className="row-meta">Due {dayText(entry.due)}</span>)}
-              <strong className="amount">{exact(entry.amount, entry.currency || currency)}</strong>
-              {!client.archived && <Link className="btn-text" to={at(`new/${isBill ? 'paid' : 'received'}`, { target: entry.id })}>Record payment</Link>}
-              <ToQuickBooks connection={connection} path={isBill ? 'bill' : 'invoice'} query={{ txnId: entry.id }} className="btn-text btn-text-quiet">QuickBooks</ToQuickBooks>
-            </span>
-          </li>
-        ))}
-      </ul>
-      {list.more && <p className="sub">The {list.count} that are due first. The report “{isBill ? 'Owed to suppliers' : 'Customers owe'}” shows all of them.</p>}
     </>
   );
 }
@@ -135,7 +96,7 @@ function Document({ number }) {
   const [way, setWay] = useState(null);
   const back = { to: at('documents'), label: 'All documents' };
   const settle = useAction((fields) => post(`${path}/documents/settle`, { document: number, ...fields }));
-  if (!file) return <Screen title="Document" back={back} entry={false}>{query.data ? <Empty>This document is not in QuickBooks any more.</Empty> : <Reading query={query} />}</Screen>;
+  if (!file) return <Screen title="Document" back={back}>{query.data ? <Empty>This document is not in QuickBooks any more.</Empty> : <Reading query={query} />}</Screen>;
 
   const queue = query.data.documents.filter((entry) => isOpen(entry) && entry.id !== number);
   /** Says what was done and goes on with the next document that waits. */
@@ -146,7 +107,7 @@ function Document({ number }) {
   const reopen = () => post(`${path}/documents/settle`, { document: number, open: true });
   const chosen = way || (file.kind === 'statement' ? 'statement' : 'attach');
   return (
-    <Screen title={file.name} back={back} entry={false} sub={joined(DOCUMENTS[file.kind], sender(file))}
+    <Screen title={file.name} heading={file.name} back={back} sub={joined(DOCUMENTS[file.kind], sender(file))}
       actions={queue.length > 0 && <Link className="btn btn-line" to={at(`documents/${queue[0].id}`)}>Next document</Link>}>
       <div className="grid grid-document">
         <Preview file={file} />
@@ -154,10 +115,11 @@ function Document({ number }) {
           {file.note && <p className="said"><strong>{file.sent_by || 'Note'}:</strong> {file.note}</p>}
           {!isOpen(file) ? <Done file={file} reopen={() => settle.run({ open: true })} /> : (
             <>
-              <div className="tiles tiles-2" role="group" aria-label="What to do with it">
-                {Object.entries(WAYS).map(([key, [name, text]]) => (
-                  <button className="tile" type="button" key={key} aria-pressed={key === chosen} onClick={() => setWay(key)}><strong className="tile-title">{name}</strong><span className="tile-note">{text}</span></button>
-                ))}
+              <div>
+                <div className="picks" role="group" aria-label="What to do with it">
+                  {Object.entries(WAYS).map(([key, [name]]) => <button type="button" key={key} aria-pressed={key === chosen} onClick={() => setWay(key)}>{name}</button>)}
+                </div>
+                <p className="row-meta picks-note">{WAYS[chosen][1]}</p>
               </div>
               {settle.error && <Notice>{settle.error}</Notice>}
               {chosen === 'attach' && <Attach file={file} next={next} />}
@@ -237,8 +199,8 @@ function Attach({ file, next }) {
     .map((item) => ({ ...item, fit: wanted ? 0 : fitOf(file, item) })).sort((a, b) => b.fit - a.fit);
   return (
     <section>
-      <div className="find">
-        <input className="input" type="search" placeholder="Name, number or amount" aria-label="Find the transaction" value={text} onChange={(event) => setText(event.target.value)} />
+      <div className="client-bar">
+        <Search value={text} onChange={setText} />
         <select className="input input-short" aria-label="Month" value={month} onChange={(event) => setMonth(event.target.value)}>{lastMonths(today, 24).reverse().map((entry) => <option key={entry} value={entry}>{monthLabel(entry)}</option>)}</select>
       </div>
       {add.error && <Notice>{add.error}</Notice>}
@@ -273,12 +235,10 @@ function Record({ file, next }) {
 }
 
 function StatementForm({ file, save, next }) {
-  const { path, month, today, at } = useClient();
+  const { path, month, today } = useClient();
   const { accounts } = useApi(`${path}/documents`).data;
-  const send = onSubmit(async ({ account, month: wanted, balance }) => {
-    if (!await save.run({ account, month: wanted })) return;
-    if (balance.trim()) await post(`${path}/statement`, { account, month: wanted, balance }).catch(() => {});
-    next(`${file.name} belongs to ${monthLabel(wanted)} now.`);
+  const send = onSubmit(async ({ account, month: wanted }) => {
+    if (await save.run({ account, month: wanted })) next(`${file.name} belongs to ${monthLabel(wanted)} now.`);
   });
   const own = accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type) && !account.inactive);
   return (
@@ -286,8 +246,7 @@ function StatementForm({ file, save, next }) {
       <form className="form" onSubmit={send}>
         <label className="field"><span className="field-label">Account</span><select className="input" name="account" required defaultValue={own.length === 1 ? own[0].id : ''}><option value="">Choose the account</option><AccountOptions accounts={own} /></select></label>
         <label className="field"><span className="field-label">Month</span><select className="input" name="month" defaultValue={month}>{lastMonths(today, 24).reverse().map((entry) => <option key={entry} value={entry}>{monthLabel(entry)}</option>)}</select></label>
-        <Field label="Closing balance on the statement" name="balance" inputMode="decimal" autoComplete="off" hint="It is compared with the books on the sheet of the account." />
-        <div className="form-actions"><button className="btn btn-ink" type="submit" disabled={save.busy}>Save</button><Link className="btn-text btn-text-quiet" to={at('accounts')}>Open the accounts</Link></div>
+        <div className="form-actions"><button className="btn btn-ink" type="submit" disabled={save.busy}>Save</button></div>
       </form>
     </Card>
   );

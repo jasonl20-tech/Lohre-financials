@@ -4,15 +4,16 @@ import { auditEntry } from './auth.js';
 import { monthOf, shiftMonth, statesOf, today } from './books.js';
 import { amountOf, refuse } from './clients.js';
 import { storeEntries } from './documents.js';
-import { ENTRY_KINDS, addName, attach, netOf, record, unrecord } from './entries.js';
+import { ENTRY_KINDS, addAccount, addName, attach, netOf, record, unrecord } from './entries.js';
 import { HttpError, UUID, line, readJson } from './http.js';
 import { entityNamed, readItems, readName, readNames, readTaxes, round } from './ledger.js';
 import { withBooks } from './quickbooks.js';
 
 const MONEY = ['Bank', 'Credit Card'];
 // Whose name stands on an entry, and which kinds need one
-const NAMES = { expense: 'Vendor', bill: 'Vendor', paid: 'Vendor', invoice: 'Customer', deposit: 'Customer', received: 'Customer' };
-const NEEDS_NAME = ['bill', 'invoice'];
+const NAMES = { expense: 'Vendor', bill: 'Vendor', refund: 'Vendor', paid: 'Vendor', invoice: 'Customer', credit: 'Customer', deposit: 'Customer', received: 'Customer' };
+const NEEDS_NAME = ['bill', 'invoice', 'credit', 'refund'];
+const SELLS = ['invoice', 'credit']; // their lines are products or services
 const NAME_OF_ACCOUNT = { 'Accounts Payable': 'Vendor', 'Accounts Receivable': 'Customer' };
 
 /** Suppliers, customers, products and VAT codes of the company, for the form. */
@@ -27,9 +28,11 @@ const isDate = (value) => /^20\d\d-\d\d-\d\d$/.test(value) && !Number.isNaN(Date
  * Records a new entry. form: { request, kind, date, due, number, memo, account, to, name: { id } or { new }, lines, target,
  * amount, document }. request is made by the page when the form opens: the same entry can be sent twice without being
  * recorded twice. Amounts contain the VAT, and each line says which code applies. document is attached to the entry.
+ * back: an expense that came back on a card.
  */
-export async function entryAdd(ctx) {
-  const form = await readJson(ctx.request);
+export const entryAdd = async (ctx) => enter(ctx, await readJson(ctx.request));
+
+export async function enter(ctx, form) {
   const { kind } = form;
   if (!ENTRY_KINDS.includes(kind) || !UUID.test(form.request)) throw new HttpError(400);
   if (!isDate(form.date) || form.date > shiftMonth(monthOf(today()), 12)) refuse('Please check the date.');
@@ -56,6 +59,7 @@ export async function entryAdd(ctx) {
     // Everything is checked before anything is sent
     const entry = { date: form.date, due: form.due || null, number: line(form.number).slice(0, 21) || null, memo: line(form.memo).slice(0, 1000) || null };
     if (['expense', 'deposit', 'transfer', 'received', 'paid'].includes(kind)) entry.account = accountOf(form.account, isMoney, 'Please choose the bank or card account.');
+    if (kind === 'expense') entry.back = form.back === true && entry.account.type === 'Credit Card';
     if (kind === 'transfer') {
       entry.to = accountOf(form.to, isMoney, 'Please choose the account the money went to.');
       if (entry.to.id === entry.account.id) refuse('Please choose two different accounts.');
@@ -74,14 +78,14 @@ export async function entryAdd(ctx) {
     } else {
       const lines = Array.isArray(form.lines) ? form.lines.slice(0, 100) : [];
       const taxes = vat && kind !== 'transfer' && kind !== 'journal' ? await readTaxes(read) : [];
-      const items = kind === 'invoice' ? await readItems(read) : [];
+      const items = SELLS.includes(kind) ? await readItems(read) : [];
       entry.lines = [];
       for (const [index, raw] of lines.entries()) {
         const amount = Number(amountOf(raw.amount, 'Please enter every amount as a plain number, for example 84.20.'));
         if (!(amount > 0)) refuse('Please enter an amount on every line.');
         const tax = taxes.length ? taxes.find((code) => code.id === String(raw.tax)) || refuse('Please choose a VAT code on every line.') : null;
         const made = { amount: netOf(amount, tax?.[NAMES[kind] === 'Vendor' ? 'purchases' : 'sales']), text: line(raw.text).slice(0, 1000) || null, tax: tax?.id };
-        if (kind === 'invoice') made.item = (items.find((item) => item.id === String(raw.item)) || refuse('Please choose a product or service on every line.')).id;
+        if (SELLS.includes(kind)) made.item = (items.find((item) => item.id === String(raw.item)) || refuse('Please choose a product or service on every line.')).id;
         else if (kind === 'journal') {
           const account = accountOf(raw.account, () => true, 'Please choose an account on every line.');
           Object.assign(made, { account: account.id, side: raw.side === 'credit' ? 'credit' : 'debit' });
@@ -117,6 +121,31 @@ export async function entryAdd(ctx) {
   });
 }
 
+// The kinds of accounts that can be added here. QuickBooks makes those of customers and suppliers itself.
+const ACCOUNT_TYPES = ['Bank', 'Credit Card', 'Income', 'Other Income', 'Cost of Goods Sold', 'Expense', 'Other Expense', 'Other Current Asset', 'Fixed Asset', 'Other Asset', 'Other Current Liability', 'Long Term Liability', 'Equity'];
+
+/** Adds an account to the chart of accounts in QuickBooks. form: { request, name, number, type }. */
+export async function accountAdd(ctx) {
+  const form = await readJson(ctx.request);
+  const name = line(form.name);
+  const number = line(form.number);
+  if (!UUID.test(form.request) || !ACCOUNT_TYPES.includes(form.type)) throw new HttpError(400);
+  if (!name) refuse('Please enter a name.');
+  if (name.length > 100 || /[":]/.test(name)) refuse('The name can have up to 100 characters, without colons and quotation marks.');
+  if (number && !/^[\w.-]{1,7}$/.test(number)) refuse('The number can have up to 7 digits.');
+  return withBooks(ctx, async ({ write, accounts }) => {
+    if (accounts.some((account) => account.name.toLowerCase() === name.toLowerCase())) refuse('There is already an account with this name.');
+    if (number && accounts.some((account) => account.number === number)) refuse('There is already an account with this number.');
+    const made = await addAccount({ write }, { name, number, type: form.type }, form.request);
+    await ctx.db.batch([
+      // It can be used at once, before QuickBooks is read again
+      ['UPDATE portal.qbo_connections SET accounts = accounts || $2::jsonb, changed_at = now() WHERE client_id = $1 AND NOT accounts @> $3::jsonb', [ctx.params.id, JSON.stringify([made]), JSON.stringify([{ id: made.id }])]],
+      auditEntry(ctx.user.id, 'account_added', ctx.params.id, { account: made.id, name: made.name, type: made.type }),
+    ]);
+    return made;
+  });
+}
+
 /** Takes back an entry that was recorded here during the last day. Its files go back to the list of documents. */
 export async function entryUndo(ctx) {
   const form = await readJson(ctx.request);
@@ -131,6 +160,8 @@ export async function entryUndo(ctx) {
     await unrecord({ read, write }, entity, form.id);
     await ctx.db.batch([
       ['UPDATE portal.qbo_connections SET changed_at = now() WHERE client_id = $1', [ctx.params.id]],
+      // A line of a bank statement waits again
+      ['UPDATE portal.bank_lines SET txn = NULL WHERE client_id = $1 AND txn = $2', [ctx.params.id, txn]],
       auditEntry(ctx.user.id, 'entry_removed', ctx.params.id, { txn, name: added.detail.name, date: added.detail.date }),
     ]);
     return { ok: true };

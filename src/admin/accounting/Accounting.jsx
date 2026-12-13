@@ -1,30 +1,22 @@
-// The accounting of one client: a dashboard of its own, in which its books are worked on. The books themselves are in
-// QuickBooks. Everything here is read from there, and everything that is recorded, sorted or attached is done there.
+// The accounting of one client: the bank to post, line by line, and the documents that were sent. The books themselves
+// are in QuickBooks. Everything here is read from there, and everything that is posted, recorded or attached is done there.
 import { useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { useAction, useApi } from '../../shared/api.js';
-import { Frame } from '../../shared/start.jsx';
-import { Card, Icon, Notice, Page } from '../../shared/ui.jsx';
+import { Icon, Notice, Page } from '../../shared/ui.jsx';
+import ClientHead from '../ClientHead.jsx';
 import { ConnectButton, useBooks } from '../QuickBooks.jsx';
 import { accountingAt } from '../work.jsx';
-import Accounts from './Accounts.jsx';
 import Details from './Details.jsx';
 import Documents from './Documents.jsx';
 import NewEntry from './Entry.jsx';
-import Overview from './Overview.jsx';
-import Reports from './Reports.jsx';
-import Sort from './Sort.jsx';
-import { Books } from './parts.jsx';
+import Posting, { waitingOf } from './Posting.jsx';
+import Sheet from './Sheet.jsx';
+import { Books, MonthPicker, Screen } from './parts.jsx';
 
-// page: [component, name and icon in the sidebar]. Some have pages below them, such as the sheet of one account.
-const PAGES = {
-  '': [Overview, 'Overview', 'calendar'],
-  accounts: [Accounts, 'Accounts', 'bank'],
-  sort: [Sort, 'To sort', 'list'],
-  documents: [Documents, 'Invoices and bills', 'invoice'],
-  reports: [Reports, 'Reports', 'report'],
-  new: [NewEntry],
-};
+// page: [component, whether it is about one month]
+const PAGES = { '': [Posting, true], documents: [Documents], accounts: [Sheet, true], new: [NewEntry] };
+const TABS = { '': 'Bank', documents: 'Documents' };
 
 export default function Accounting() {
   const { id, page = '', item } = useParams();
@@ -32,44 +24,37 @@ export default function Accounting() {
   const path = `/clients/${id}/accounting`;
   const { data, error } = useApi(path, { every: 60 });
   const [told, setTold] = useState(null); // what was done last: { text, undo }
+  const [start, setStart] = useState(null);
   const client = data?.client;
   const books = useBooks(id, client?.archived);
-  const [View] = PAGES[page] || PAGES[''];
+  const [View, monthly] = PAGES[page] || PAGES[''];
+  if (!data) return <Page title="Accounting" error={error?.message}>{!error && <p className="sub">Loading…</p>}</Page>;
 
-  // Without a month in the address: the first one that waits to be closed
+  // Without a month in the address: the first one with something to post, and that one stays while it is worked on
+  if (!start) { setStart(waitingOf(data).map((entry) => entry.month).sort()[0] || (client.books.first || client.books.last)?.month || `${data.today.slice(0, 7)}-01`); return null; }
   const asked = `${search.get('month')}-01`;
-  const isMonth = /^20\d\d-(0[1-9]|1[0-2])-01$/.test(asked) && data && asked <= data.today && (page || client.months.some((entry) => entry.month === asked));
-  const month = isMonth ? asked : client && ((client.books.first || client.books.last || client.months[0])?.month || `${data.today.slice(0, 7)}-01`);
+  const month = /^20\d\d-(0[1-9]|1[0-2])-01$/.test(asked) && asked <= data.today ? asked : start;
   const at = (to, query) => accountingAt(id, to, month, query);
   const bar = told && <Told key={told.text} {...told} close={() => setTold(null)} />;
-  const counts = { sort: [data?.connection?.work?.unsorted?.count, 'without a category'], documents: [client?.documents, 'to assign'] };
-
-  const head = (
-    <div className="side-client">
-      <Link className="side-back" to={`/clients/${id}`}><Icon name="back" />Client page</Link>
-      <p className="side-title">{client?.name}</p>
-      <p className="side-sub">Accounting</p>
-    </div>
-  );
-  const nav = Object.entries(PAGES).filter(([, [, label]]) => label).map(([key, [, label, icon]]) => ({ to: at(key), label, icon, end: !key, count: counts[key]?.[0] || 0, unit: counts[key]?.[1] }));
+  const counts = { '': client.unsorted, documents: client.documents };
+  const current = PAGES[page] && page !== 'new' && page !== 'accounts' ? page : page === 'new' ? null : '';
+  const tabs = data.connection ? Object.entries(TABS).map(([key, label]) => ({ to: at(key), label, active: key === current, count: counts[key] })) : [];
   return (
-    <Frame head={head} nav={nav} className="is-books">
-      {!data ? <Page title="Accounting" error={error?.message}>{!error && <p className="sub">Loading…</p>}</Page>
-        : page && !data.connection ? (
-          <Page title={`Accounting, ${client.name}`} heading="Accounting">
-            <Card className="card-narrow">
-              <p>This page works with the books in QuickBooks. {client.name} is not connected yet.</p>
-              {books.data?.configured ? <ConnectButton client={id}>Connect QuickBooks</ConnectButton> : <Link className="btn btn-line" to="/quickbooks">Set up QuickBooks</Link>}
-            </Card>
-          </Page>
-        ) : (
-          <Books value={{ ...data, id, path, month, at, currency: client.currency || client.country, tell: (text, undo) => setTold({ text, undo }) }}>
-            {books.problem && <Notice>{books.problem}</Notice>}
-            <View key={id} item={item} />
-            {search.get('txn') ? <Details key={search.get('txn')} txn={search.get('txn')}>{bar}</Details> : bar}
-          </Books>
-        )}
-    </Frame>
+    <Books value={{ ...data, id, path, month, at, currency: client.currency || client.country, tell: (text, undo) => setTold({ text, undo }) }}>
+      <ClientHead client={client} area="Accounting" back={{ to: `/clients/${id}`, label: 'Client page' }} books={books} tabs={tabs} before={monthly && data.connection && <MonthPicker />}>
+        {data.connection && !client.archived && <Link className="btn btn-ink" to={at('new/journal')}><Icon name="plus" />New entry</Link>}
+      </ClientHead>
+      <div className="client-body">
+        {books.problem && <Notice>{books.problem}</Notice>}
+        {!data.connection ? (
+          <Screen title="Accounting" heading="The books are not connected yet">
+            <p>The accounting works with the books in QuickBooks.</p>
+            {books.data?.configured ? <ConnectButton client={id}>Connect QuickBooks</ConnectButton> : <Link className="btn btn-line" to="/quickbooks">Set up QuickBooks</Link>}
+          </Screen>
+        ) : <View key={id} item={item} />}
+        {search.get('txn') && data.connection ? <Details key={search.get('txn')} txn={search.get('txn')}>{bar}</Details> : bar}
+      </div>
+    </Books>
   );
 }
 

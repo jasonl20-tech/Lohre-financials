@@ -92,19 +92,6 @@ export async function documentSettle(ctx) {
   return { ok: true };
 }
 
-/** The balance on the bank's statement at the end of a month. An empty field removes it. */
-export async function statementSave(ctx) {
-  const form = await readJson(ctx.request);
-  const text = line(form.balance).replace(/[,\s]/g, '');
-  if (!/^\d{1,20}$/.test(form.account) || !/^20\d\d-(0[1-9]|1[0-2])-01$/.test(form.month)) throw new HttpError(400);
-  if (text && !/^-?\d{1,12}(\.\d{1,2})?$/.test(text)) refuse('Please enter the balance as a plain number, for example 12480.35.');
-  await ctx.db.query(...(text ? [
-    `INSERT INTO portal.statements (client_id, account_id, month, balance, saved_by) VALUES ($1, $2, $3::date, $4, $5)
-     ON CONFLICT (client_id, account_id, month) DO UPDATE SET balance = EXCLUDED.balance, saved_at = now(), saved_by = EXCLUDED.saved_by`, [ctx.params.id, form.account, form.month, text, ctx.user.id],
-  ] : ['DELETE FROM portal.statements WHERE client_id = $1 AND account_id = $2 AND month = $3::date', [ctx.params.id, form.account, form.month]]));
-  return { ok: true };
-}
-
 // ---------- For the client, in the portal: the company comes from the session, never from the request ----------
 const own = (ctx) => ({ ...ctx, params: { id: ctx.user.client_id } });
 

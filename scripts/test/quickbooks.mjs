@@ -6,7 +6,10 @@ import * as posting from '../../functions/_app/posting.js';
 import { endOf, monthOf, shiftMonth, today } from '../../functions/_app/books.js';
 import { hostsOf } from '../../functions/_app/hosts.js';
 import { readNotice } from '../../functions/_app/intuit.js';
-import { monthsOf, reportRanges } from '../../functions/_app/ledger.js';
+import { addAccount, assign, linesIn, netOf, record } from '../../functions/_app/entries.js';
+import { linesOf, numberIn, readTable } from '../../src/admin/accounting/csv.js';
+import { monthsOf, readJournal, readTax, reportRanges } from '../../functions/_app/ledger.js';
+import { sampleBooks } from '../../functions/_app/sample.js';
 import * as quickbooks from '../../functions/_app/quickbooks.js';
 import { databaseUrl } from '../db/connect.mjs';
 import { createDb } from '../../functions/_app/db.js';
@@ -206,6 +209,7 @@ try {
     const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(token), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
     const signature = btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.sign('HMAC', key, body))));
     const ctx = context(quickbooks.NOTICES);
+    ctx.env = { ...env, QBO_CLIENT_ID: '' }; // without the keys a notice does not go on to read the real companies in this database
     ctx.request = new Request(ctx.url, { method: 'POST', headers: { 'intuit-signature': signature }, body });
     return quickbooks.notice(ctx).then(() => 200, (error) => error.status);
   };
@@ -236,6 +240,48 @@ try {
     ['DELETE FROM portal.clients WHERE id = ANY($1::uuid[])', [clients]],
     ['DELETE FROM portal.users WHERE id = $1', [user.id]],
   ]);
+}
+// ---------- Statements of banks ----------
+{
+  const us = linesOf(readTable('Some Bank\nAccount,1234\n\nDate,Description,Amount\n11/03/2026,"UBER, TRIP",-23.75\n11/28/2026,DEPOSIT,"1,200.00"\n', 'us')).lines;
+  check('an American statement is read', us.length === 2 && us[0].date === '2026-11-03' && us[0].text === 'UBER, TRIP' && us[0].amount === -23.75 && us[1].amount === 1200, us);
+  const uk = linesOf(readTable('Date;Type;Details;Paid out;Paid in;Balance\n03/11/2026;DD;RENT;2100.00;;10\n04/11/2026;BGC;CLIENT;;99.50;20\n', 'uk')).lines;
+  check('a British one with two columns too', uk.length === 2 && uk[0].date === '2026-11-03' && uk[0].amount === -2100 && uk[1].amount === 99.5, uk);
+  check('amounts are read in every spelling', numberIn('(1,234.50)') === -1234.5 && numberIn('1.234,50-') === -1234.5 && numberIn('AED 12.00') === 12 && numberIn('') === null);
+}
+
+// ---------- Credit notes, new accounts and the tax, in invented books ----------
+{
+  const ref = (value) => ({ value });
+  const own = [['1', 'Bank', 'Bank'], ['2', 'Debtors', 'Accounts Receivable'], ['3', 'Creditors', 'Accounts Payable'], ['4', 'Sales', 'Income'], ['5', 'Costs', 'Expense'], ['6', 'VAT', 'Other Current Liability'], ['7', 'Equipment', 'Fixed Asset']];
+  const invented = {
+    company: {}, preferences: { CurrencyPrefs: { HomeCurrency: ref('GBP') } }, taxAccount: '6', entries: [], files: [], vendors: [{ Id: '50', DisplayName: 'Supplier' }], customers: [{ Id: '60', DisplayName: 'Customer' }],
+    items: [{ Id: '1', Name: 'Work', IncomeAccountRef: ref('4') }], taxes: [{ Id: '1', Name: '20%', rate: 20 }, { Id: '2', Name: 'None', rate: 0 }], accounts: own.map(([Id, Name, AccountType]) => ({ Id, Name, FullyQualifiedName: Name, AccountType, Active: true })),
+  };
+  const open = () => sampleBooks(invented, { save: async () => {} });
+  const chart = () => invented.accounts.map((entry) => ({ id: entry.Id, name: entry.Name, type: entry.AccountType }));
+  const add = (kind, name, lines, more) => record(open(), kind, { date: '2026-11-10', name: { id: name }, lines, ...more }, crypto.randomUUID());
+  await add('invoice', '60', [{ item: '1', amount: 1000, tax: '1' }]);
+  const note = await add('credit', '60', [{ item: '1', amount: 100, tax: '1' }]);
+  await add('bill', '50', [{ account: '5', amount: 500, tax: '1' }, { account: '5', amount: 50, tax: '2' }]);
+  await add('refund', '50', [{ account: '5', amount: 50, tax: '1' }]);
+  await record(open(), 'journal', { date: '2026-11-30', lines: [{ account: '5', amount: 80, side: 'debit' }, { account: '7', amount: 80, side: 'credit' }] }, crypto.randomUUID());
+  const tax = await readTax(open().read, chart(), '2026-11-01', '2026-11-30', true);
+  check('a credit note is recorded with its tax', note.entity === 'CreditMemo' && note.total === 120, note);
+  check('credit notes lower the tax on sales and on purchases', tax.sales.tax === 180 && tax.sales.net === 900 && tax.purchases.tax === 90 && tax.purchases.net === 500, tax);
+  const journal = await readJournal(open().read, chart(), '2026-11-01', '2026-11-30', false);
+  check('the journal has every transaction once, also those without bank or customer', journal.length === 5 && journal.some((item) => item.entity === 'JournalEntry') && journal.find((item) => item.entity === 'Invoice').account === 'Debtors', journal);
+  // A payment without a category is put on two accounts, and the tax comes out of it
+  const paid = await add('expense', null, [{ account: '5', amount: 10.03, tax: '2' }], { name: null, account: { id: '1', type: 'Bank' } });
+  const found = async () => (await open().read(`purchase/${paid.id}`)).Purchase;
+  const before = linesIn(await found(), () => 0);
+  await assign(open(), { entity: 'Purchase', id: paid.id, vat: true }, () => [{ account: '7', tax: '1', amount: netOf(6.03, 20) }, { account: '5', tax: '2', amount: 4 }]);
+  const split = await found();
+  check('a bank line is posted to two accounts with its tax', split.Line.length === 2 && split.Line[0].AccountBasedExpenseLineDetail.AccountRef.value === '7' && Math.abs(split.TotalAmt - 10.03) <= 0.01 && split.TxnTaxDetail.TotalTax > 1, split);
+  await assign(open(), { entity: 'Purchase', id: paid.id, vat: true }, () => before);
+  check('and put back as it was', (await found()).Line.length === 1 && (await found()).TotalAmt === 10.03 && before[0].account === '5', await found());
+  const made = await addAccount(open(), { name: 'Training', number: '6100', type: 'Expense' }, crypto.randomUUID());
+  check('a new account is in the chart of accounts', made.name === 'Training' && made.number === '6100' && chart().some((entry) => entry.id === made.id), made);
 }
 console.log(failed ? `${failed} checks failed` : 'All QuickBooks checks passed');
 process.exit(failed ? 1 : 0);

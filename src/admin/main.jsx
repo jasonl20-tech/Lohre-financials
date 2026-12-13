@@ -24,7 +24,6 @@ start({
     { to: '/team', label: 'Team', icon: 'users' },
     { to: '/account', label: 'Settings', icon: 'sliders' },
   ],
-  framed: { '/clients/:id/accounting/:page?/:item?': Accounting },
   pages: {
     '/': Overview,
     '/inquiries': Inquiries,
@@ -33,6 +32,7 @@ start({
     '/clients/new': ClientNew,
     '/clients/:id': Client,
     '/clients/:id/:section': Client,
+    '/clients/:id/accounting/:page?/:item?': Accounting,
     '/quickbooks': QuickBooks,
     '/messages': Messages,
     '/team': Team,
