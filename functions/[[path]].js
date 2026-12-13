@@ -57,7 +57,6 @@ const ROUTES = {
     ['POST', '/clients/:id/tasks/:task', clients.taskDone],
     ['DELETE', '/clients/:id/tasks/:task', clients.taskRemove],
     ['GET', '/clients/:id/invoices', billing.ofClient],
-    ['POST', '/clients/:id/customer', billing.customerSave],
     ['GET', '/staff', clients.staff],
     ['GET', '/clients/:id/notes', clients.notes],
     ['POST', '/clients/:id/notes', clients.noteAdd],
@@ -92,7 +91,6 @@ const ROUTES = {
     ['POST', '/clients/:id/quickbooks/disconnect', quickbooks.disconnect],
     ['GET', '/quickbooks', quickbooks.list],
     ['POST', '/quickbooks/connect', quickbooks.connect],
-    ['POST', '/quickbooks/firm', billing.firmSave],
     // Intuit sends the browser back here after the approval
     ['GET', '/quickbooks/callback', quickbooks.callback, true],
     // Intuit's own servers call this one; a signature proves it

@@ -79,7 +79,7 @@ export function todosOf(client, months, now = today()) {
   return todos.sort((a, b) => rank(a) - rank(b) || (a.due || '').localeCompare(b.due || ''));
 }
 
-const STATE = `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.services, c.monthly_fee, c.account_manager_id, c.is_firm,
+const STATE = `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.services, c.monthly_fee, c.account_manager_id,
     c.books_from, c.books_due_day, c.email, c.year_end, c.client_since, (c.archived_at IS NOT NULL) AS archived, m.name AS manager,
     q.status AS quickbooks, q.environment, q.synced_at, q.sync_error, q.company->>'currency' AS currency, q.company->>'closed_through' AS closed_through,
     coalesce((q.work->'unsorted'->>'count')::int, 0) AS unsorted, -- bank lines that wait to be posted

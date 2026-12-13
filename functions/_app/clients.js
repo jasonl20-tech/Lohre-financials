@@ -139,7 +139,7 @@ export async function clientCreate(ctx) {
 async function loadClient({ db, params }) {
   const client = await db.one(
     `SELECT c.id, c.name, c.legal_name, c.country, c.location, c.stage, c.industry, c.entity_type, c.tax_number, c.email, c.phone, c.website,
-            c.address, c.services, c.service_terms, c.monthly_fee, c.billing_name, c.billing_email, c.billing_address, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.paused_at, c.created_at::date::text AS created, c.is_firm, c.books_from, c.books_due_day,
+            c.address, c.services, c.service_terms, c.monthly_fee, c.billing_name, c.billing_email, c.billing_address, c.client_since, c.year_end, c.basis, c.account_manager_id, c.archived_at, c.paused_at, c.created_at::date::text AS created, c.books_from, c.books_due_day,
             m.name AS manager, q.company
      FROM portal.clients c LEFT JOIN portal.users m ON m.id = c.account_manager_id LEFT JOIN portal.qbo_connections q ON q.client_id = c.id
      WHERE c.id = $1`, [params.id]);

@@ -77,7 +77,7 @@ export default function Info({ client, books, section }) {
           <div className="form-row">{text('billing_name', 'Invoices go to', 160, { placeholder: client.legal_name || client.name })}{text('billing_email', 'Email for invoices', 254, { type: 'email', placeholder: client.email || '', autoCapitalize: 'none', spellCheck: false })}</div>
           <div className="form-row"><TextArea label="Billing address" name="billing_address" defaultValue={client.billing_address || ''} placeholder={client.address || ''} maxLength={400} rows={4} hint="Leave a field empty to use the details of the company." /></div>
         </>} />
-      <Part id="invoices" title="Our invoices"><Invoices client={client} /></Part>
+      <Invoices client={client} />
       <Editable client={client} id="accounting-details" title="Accounting"
         facts={[['Financial year', client.year_end && `Ends in ${MONTHS[client.year_end - 1]}`], ['Method', BASES[client.basis]], ['First month we keep', monthLabel(client.books_from)], ['Months are closed by', `Day ${client.books_due_day} of the next month`]]}
         form={<>

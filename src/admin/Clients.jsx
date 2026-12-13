@@ -94,7 +94,7 @@ function ClientRow({ client, today, year }) {
         <span className="cell-client">
           {client.picture ? <img className="avatar avatar-picture" src={`/api/clients/${client.id}/picture?v=${client.picture}`} alt="" width="32" height="32" /> : <Avatar name={client.name} />}
           <span><Link to={`/clients/${client.id}`}>{client.name}</Link>
-            <span className="row-meta cell-place"><Flag country={client.country} />{joined(client.location || COUNTRIES[client.country], client.archived ? 'Archived' : client.stage !== 'active' && STAGES[client.stage], client.is_firm && 'Our own company')}</span></span>
+            <span className="row-meta cell-place"><Flag country={client.country} />{joined(client.location || COUNTRIES[client.country], client.archived ? 'Archived' : client.stage !== 'active' && STAGES[client.stage])}</span></span>
         </span>
       </th>
       <td className="cell-books"><YearBoxes client={client} today={today} year={year} /></td>

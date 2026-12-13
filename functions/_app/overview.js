@@ -38,16 +38,16 @@ export async function overview(ctx) {
   const [states, [clients, inquiries, events], exchange] = await Promise.all([
     statesOf(ctx.db),
     ctx.db.batch([
-      // The firm's own company is no client. until: the day a client was archived; paused: since when we do nothing for it
+      // until: the day a client was archived; paused: since when we do nothing for it
       [`SELECT c.id, c.name, c.country, coalesce(c.client_since, c.created_at::date)::text AS since, c.archived_at::date::text AS until, c.paused_at::text AS paused, c.service_terms
-        FROM portal.clients c WHERE NOT c.is_firm ORDER BY lower(c.name)`],
+        FROM portal.clients c ORDER BY lower(c.name)`],
       [`SELECT date_trunc('month', created_at)::date::text AS month, count(*)::int AS count, count(client_id)::int AS won FROM portal.inquiries GROUP BY 1`],
       [LATEST, [LOGGED, GROUPED]],
     ]),
     ratesOf(ctx),
   ]);
   const asked = new Map(inquiries.map((entry) => [entry.month, entry]));
-  const active = states.filter((client) => !client.archived && !client.is_firm && client.stage !== 'paused');
+  const active = states.filter((client) => !client.archived && client.stage !== 'paused');
   const current = new Map(clients.map((client) => [client.id, client]));
   return {
     today: now,

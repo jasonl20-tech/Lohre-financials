@@ -1,5 +1,5 @@
 // The start page: how the firm grows, which books are still open, and what happened last.
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { useApi } from '../shared/api.js';
 import { Flag } from '../shared/Flag.jsx';
@@ -15,6 +15,27 @@ function useKept(name, options) {
   const [value, setValue] = useState(() => options.find((option) => String(option) === localStorage.getItem(name)) ?? options[0]);
   return [value, (next) => { localStorage.setItem(name, next); setValue(next); }];
 }
+
+/** A number that counts to its value when the page opens, and from the old value to the new one when it changes. */
+function Counted({ value, write = String }) {
+  const [shown, setShown] = useState(() => (matchMedia('(prefers-reduced-motion: reduce)').matches ? value : 0));
+  const last = useRef(shown);
+  useEffect(() => {
+    const from = last.current;
+    if (from === value) return undefined;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || document.hidden) { last.current = value; setShown(value); return undefined; }
+    const start = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const part = Math.min(1, Math.max(0, now - start) / 600);
+      last.current = part === 1 ? value : from + (value - from) * (1 - (1 - part) ** 3);
+      setShown(last.current);
+      if (part < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [value]);
+  return <><span aria-hidden="true">{write(shown)}</span><span className="sr-only">{write(value)}</span></>;
+}
+const whole = (value) => String(Math.round(value));
 
 const amount = (value, currency, compact) => new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: compact && value >= 1000 ? 1 : 0, ...(compact && value >= 1000 && { notation: 'compact' }) })
   .format(value).replace(/K$/, 'k').replace(/^AED\s*/, compact ? '' : 'AED ');
@@ -62,10 +83,10 @@ function Charts({ data, span }) {
   };
   return (
     <div className="growths">
-      <Growth title={<Link to="/clients">Clients</Link>} value={now.clients} unit={now.clients === 1 ? 'client' : 'clients'} change={<Change now={now.clients} before={before.clients} month={before.month} />}>
+      <Growth title={<Link to="/clients">Clients</Link>} value={<Counted value={now.clients} write={whole} />} unit={now.clients === 1 ? 'client' : 'clients'} change={<Change now={now.clients} before={before.clients} month={before.month} />}>
         <Chart title="Clients" whole line points={shown.map((entry) => point(entry, { value: entry.clients, details: entry.added.slice(0, 6).map((name) => [`New: ${name}`, '']) }))} />
       </Growth>
-      <Growth title="Fees" value={exchange ? write(sum(now, 'monthly')) : '–'} unit="a month"
+      <Growth title="Fees" value={exchange ? <Counted value={sum(now, 'monthly')} write={write} /> : '–'} unit="a month"
         aside={(
           <select className="select-plain" aria-label="Currency" value={currency} onChange={(event) => setCurrency(event.target.value)}>
             {['USD', 'EUR', 'GBP', 'AED'].map((code) => <option key={code}>{code}</option>)}
@@ -80,7 +101,7 @@ function Charts({ data, span }) {
         {exchange && <Chart title="Fees" names={['Every month', hasOnce ? 'Single fees' : undefined]} left={46} tick={(value) => amount(value, currency, true)} text={write}
           points={shown.map((entry) => point(entry, { value: sum(entry, 'monthly'), extra: sum(entry, 'once'), details: largest(entry) }))} />}
       </Growth>
-      <Growth title={<Link to="/inquiries">Inquiries</Link>} value={now.inquiries} unit="this month" change={<Change now={now.inquiries} before={before.inquiries} month={before.month} />}
+      <Growth title={<Link to="/inquiries">Inquiries</Link>} value={<Counted value={now.inquiries} write={whole} />} unit="this month" change={<Change now={now.inquiries} before={before.inquiries} month={before.month} />}
         foot={<span>{plural(shown.reduce((total, entry) => total + entry.inquiries, 0), 'inquiry', 'inquiries')} in {span} months, {shown.reduce((total, entry) => total + entry.won, 0)} became a client.</span>}>
         <Chart title="Inquiries" whole points={shown.map((entry) => point(entry, { value: entry.inquiries, details: entry.inquiries ? [['Became a client', entry.won]] : [] }))} />
       </Growth>

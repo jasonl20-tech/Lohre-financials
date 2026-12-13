@@ -1,9 +1,7 @@
-// Our own invoices to a client, from the firm's own QuickBooks company. What the client invoices to its customers
-// belongs to its books (accounting/Documents.jsx).
-import { Link } from 'react-router';
-import { post, useAction, useApi } from '../shared/api.js';
-import { dateText, dayText, exact, joined, plural } from '../shared/format.js';
-import { Empty, Notice } from '../shared/ui.jsx';
+// Our own invoices to a client. What the client invoices to its customers belongs to its books (accounting/Documents.jsx).
+import { useApi } from '../shared/api.js';
+import { dateText, dayText, exact, plural } from '../shared/format.js';
+import { Part } from './parts.jsx';
 
 const isOpen = (invoice) => Number(invoice.balance) > 0;
 /** "Paid", "Due 18 Dec" or "12 days late". */
@@ -12,52 +10,29 @@ function Standing({ invoice, today }) {
   if (invoice.due && invoice.due < today) return <span className="late">{plural(Math.round((Date.parse(today) - Date.parse(invoice.due)) / 86_400_000), 'day')} late</span>;
   return <span>{invoice.due ? `Due ${dayText(invoice.due)}` : 'Open'}</span>;
 }
-const openOf = (invoices) => invoices.filter(isOpen).reduce((sum, invoice) => sum + Number(invoice.balance), 0);
 
-/** Why there are no invoices yet, or whom the client is among our customers. */
-function Missing({ client, data }) {
-  const choose = useAction((customer) => post(`/clients/${client.id}/customer`, { customer }));
-  if (!data.firm && !data.customers.length) {
-    return <Empty>Our invoices come from our own QuickBooks company. Connect it and mark it as ours on the page <Link to="/quickbooks">QuickBooks</Link>.</Empty>;
-  }
-  return (
-    <>
-      <Empty>No customer with this name or email in our own QuickBooks. Who is it there?</Empty>
-      <select className="input" aria-label="Customer in our QuickBooks" value="" disabled={choose.busy} onChange={(event) => choose.run(event.target.value)}>
-        <option value="">Choose a customer</option>
-        {data.customers.map((customer) => <option key={customer.id} value={customer.id}>{customer.name}</option>)}
-      </select>
-      {choose.error && <Notice inline>{choose.error}</Notice>}
-    </>
-  );
-}
-
+/** The part "Our invoices" of the client info. Without any invoice there is nothing to show. */
 export default function Invoices({ client }) {
-  const { data, error } = useApi(`/clients/${client.id}/invoices`);
-  const change = useAction(() => post(`/clients/${client.id}/customer`, { customer: null }));
-  if (!data) return error ? <Notice>{error.message}</Notice> : <p className="sub">Loading…</p>;
-  const open = openOf(data.invoices);
+  const invoices = useApi(`/clients/${client.id}/invoices`).data?.invoices || [];
+  if (!invoices.length) return null;
+  const open = invoices.filter(isOpen).reduce((sum, invoice) => sum + Number(invoice.balance), 0);
   return (
-    <>
-      {!data.customer ? <Missing client={client} data={data} /> : data.invoices.length ? (
-        <>
-          <table className="table">
-            <thead><tr><th scope="col">Number</th><th scope="col">Date</th><th scope="col">State</th><th scope="col" className="num">Amount</th><th scope="col" className="num">Open</th></tr></thead>
-            <tbody>
-              {data.invoices.map((invoice) => (
-                <tr key={invoice.id}>
-                  <th scope="row">{invoice.number || 'Without a number'}</th>
-                  <td data-label="Date">{invoice.issued && dateText(invoice.issued)}</td>
-                  <td data-label="State"><Standing invoice={invoice} today={client.today} /></td>
-                  <td data-label="Amount" className="num">{exact(invoice.total, invoice.currency)}</td>
-                  <td data-label="Open" className="num">{isOpen(invoice) ? exact(invoice.balance, invoice.currency) : '–'}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          <p className="card-note">{open ? `${exact(open, data.invoices[0].currency)} open.` : 'Everything is paid.'} In our QuickBooks this client is “{data.invoices[0].customer_name}”. <button className="btn-text" type="button" disabled={change.busy} onClick={() => change.run()}>That is wrong</button></p>
-        </>
-      ) : <Empty>No invoice to this client yet.</Empty>}
-    </>
+    <Part id="invoices" title="Our invoices">
+      <table className="table">
+        <thead><tr><th scope="col">Number</th><th scope="col">Date</th><th scope="col">State</th><th scope="col" className="num">Amount</th><th scope="col" className="num">Open</th></tr></thead>
+        <tbody>
+          {invoices.map((invoice) => (
+            <tr key={invoice.id}>
+              <th scope="row">{invoice.number || 'Without a number'}</th>
+              <td data-label="Date">{invoice.issued && dateText(invoice.issued)}</td>
+              <td data-label="State"><Standing invoice={invoice} today={client.today} /></td>
+              <td data-label="Amount" className="num">{exact(invoice.total, invoice.currency)}</td>
+              <td data-label="Open" className="num">{isOpen(invoice) ? exact(invoice.balance, invoice.currency) : '–'}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <p className="card-note">{open ? `${exact(open, invoices[0].currency)} open.` : 'Everything is paid.'}</p>
+    </Part>
   );
 }

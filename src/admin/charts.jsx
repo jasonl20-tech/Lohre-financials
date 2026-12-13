@@ -66,14 +66,14 @@ export default function Chart({ title, points, names = [], tick = String, text =
           {line ? (
             <>
               <path className="trend-area" d={`${path}L${x(points.length - 1)} ${y(0)}L${x(0)} ${y(0)}z`} />
-              <path className="trend-line" d={path} />
+              <path className="trend-line" d={path} pathLength="1" />
               <circle className="trend-dot" cx={x(chosen ?? points.length - 1)} cy={y(points[chosen ?? points.length - 1].value)} r="5" />
             </>
           ) : points.map((entry, index) => {
             const base = entry.value > 0 ? Math.max((entry.value / end) * HEIGHT, 2) : 0;
             const more = entry.extra > 0 ? Math.max((entry.extra / end) * HEIGHT - (base && GAP), 2) : 0;
             return (
-              <g key={entry.key}>
+              <g key={entry.key} className="trend-column" style={{ '--at': `${index * (240 / points.length)}ms` }}>
                 {base > 0 && (more ? <rect className="trend-bar" x={x(index) - thick / 2} y={TOP + HEIGHT - base} width={thick} height={base} /> : <path className="trend-bar" d={column(x(index) - thick / 2, TOP + HEIGHT - base, thick, base)} />)}
                 {more > 0 && <path className="trend-extra" d={column(x(index) - thick / 2, TOP + HEIGHT - base - (base && GAP) - more, thick, more)} />}
               </g>

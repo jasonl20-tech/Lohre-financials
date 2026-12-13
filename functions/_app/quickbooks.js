@@ -5,7 +5,6 @@
 // Three things keep the copy in step: Intuit reports changes (notice), an open page of the admin area asks
 // for changes every minute or so (sync, refreshStale), and twice a day everything is read anew.
 import { auditEntry } from './auth.js';
-import { readFirmInvoices, storeInvoices } from './billing.js';
 import { endOf, monthOf, shiftMonth, today } from './books.js';
 import { HttpError, UUID, moved, readBody, readJson } from './http.js';
 import { approvalAddress, companyAt, exchangeCode, hasChanged, readNotice, refreshTokens, revoke, settings } from './intuit.js';
@@ -149,7 +148,7 @@ export async function kept(ctx, page, read) {
 
 // ---------- What the pages show ----------
 const CONNECTION = `q.client_id, q.realm_id, q.environment, q.status, q.connected_at, q.synced_at, q.sync_error, q.company, q.balances, q.work,
-  coalesce(q.sync_started_at > now() - interval '2 minutes', false) AS running, c.is_firm,
+  coalesce(q.sync_started_at > now() - interval '2 minutes', false) AS running,
   coalesce(q.attempted_at < now() - CASE WHEN q.sync_error IS NOT NULL THEN interval '10 minutes' WHEN q.changed_at IS NOT NULL THEN interval '10 seconds' ELSE interval '1 minute' END, true) AS stale`;
 
 /** The connection and the figures of one client. */
@@ -297,7 +296,7 @@ async function readClient(ctx, clientId, all = false) {
   const row = await db.one(
     `UPDATE portal.qbo_connections q SET sync_started_at = now(), attempted_at = now() FROM portal.clients c
      WHERE q.client_id = $1 AND c.id = q.client_id AND q.status = 'connected' AND q.environment IN ($2, 'sample') AND (q.sync_started_at IS NULL OR q.sync_started_at < now() - interval '2 minutes')
-     RETURNING ${TOKENS}, c.books_from, c.is_firm, q.sync_started_at AS started,
+     RETURNING ${TOKENS}, c.books_from, q.sync_started_at AS started,
        to_char((q.synced_at - interval '10 seconds') AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS"Z"') AS since,
        (q.changed_at IS NOT NULL OR coalesce(q.synced_at < now() - interval '29 days', true)) AS changed,
        (q.sync_error IS NOT NULL OR coalesce(q.full_read_at < now() - interval '12 hours', true)) AS due`, [clientId, settings(env)?.environment || 'sample']);
@@ -319,14 +318,12 @@ async function readClient(ctx, clientId, all = false) {
     const now = today();
     // Transactions without a category count from the first month we keep, at most twelve months back
     const since = [[row.books_from, reportRanges(now)[0].months[0]].sort().at(-1), now].sort()[0];
-    const [{ months, totals }, { accounts, balances, work }, files, invoices] = await Promise.all([
+    const [{ months, totals }, { accounts, balances, work }, files] = await Promise.all([
       readMonths(read, now), readBooks(read, now, company, since),
       // Without the list of files everything else is still worth keeping
       readFiles(read, since).catch((error) => { if (error.code !== 'failed') throw error; logError(`files ${clientId}`, error); return null; }),
-      row.is_firm ? readFirmInvoices(read) : null,
     ]);
     await db.batch([
-      ...(invoices ? storeInvoices(invoices) : []),
       ...(files ? storeFiles(clientId, files, since) : []),
       ['DELETE FROM portal.qbo_months WHERE client_id = $1 AND month >= $2::date', [clientId, months[0].month]],
       [`INSERT INTO portal.qbo_months (client_id, month, income, cogs, expenses, other_income, other_expenses, net_income)

@@ -562,3 +562,77 @@ a.txn { text-decoration: none; }
 
 @media (max-width: 1280px) { .dash-parts { grid-template-columns: minmax(0, 1fr); } .dash-part + .dash-part { border-top: 1px solid var(--line); border-left: 0; padding-left: clamp(1.25rem, 3vw, 2.5rem); } }
 @media (max-width: 1000px) { .growths { grid-template-columns: minmax(0, 1fr); } .growth { padding-left: clamp(1.25rem, 3vw, 2.5rem); padding-right: clamp(1.25rem, 3vw, 2.5rem); border-left: 0; } .growth + .growth { border-top: 1px solid var(--line); } }
+
+/* A new client: what to do on the left, its button on the right */
+.new-client .info-part { grid-template-columns: 15rem minmax(0, 1fr) 13rem; }
+.new-client .info-content > p { max-width: 44rem; }
+.new-client .info-content > p + :is(p, .field) { margin-top: 0.9rem; }
+.new-client .field { max-width: 28rem; }
+.new-client .info-action { display: flex; flex-direction: column; align-items: flex-end; gap: 0.6rem; }
+.new-client .info-action .btn { width: 100%; }
+.mail-text { margin-top: 1rem; }
+.mail-text summary { width: max-content; color: var(--rose-deep); font-size: 0.9375rem; font-weight: 500; cursor: pointer; }
+.mail-text summary:hover { color: var(--ink); }
+.mail-text .prose { max-width: 44rem; margin-top: 0.8rem; padding-left: 1.1rem; border-left: 1px solid var(--line-strong); }
+
+/* ---------- Motion ----------
+   Short and quiet: things come in once when a page opens, and answer to the pointer. Nothing moves by itself while
+   somebody works, the posting line never moves, and whoever asked the device for less motion sees none of it. */
+@media (prefers-reduced-motion: no-preference) {
+  :root { --ease: cubic-bezier(0.2, 0.7, 0.2, 1); }
+
+  @keyframes fade { from { opacity: 0; } }
+  @keyframes rise { from { opacity: 0; transform: translateY(10px); } }
+  @keyframes drop { from { opacity: 0; transform: translateY(-6px); } }
+  @keyframes pop { from { opacity: 0; transform: scale(0.97); } }
+  @keyframes slide-in { from { transform: translateX(2.5rem); opacity: 0; } }
+  @keyframes grow-up { from { transform: scaleY(0); } }
+  @keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+  @keyframes show { from { opacity: 0; } }
+  @keyframes turn-green { from { background-color: transparent; } }
+
+  /* Answers to the pointer */
+  .btn, .btn-text, .icon-btn, .icon-plain, .side-link, .side-out, .side-fold, .picks :is(button, a), .tile, .input, .crm-search, .client-head .tabs a, .table a, .latest a {
+    transition: background-color 0.16s, border-color 0.16s, color 0.16s, box-shadow 0.16s, transform 0.16s var(--ease);
+  }
+  .btn:active:not(:disabled), .icon-btn:active:not(:disabled) { transform: scale(0.97); }
+  .table-clients tbody tr { transition: background-color 0.16s; }
+  .sheet-post .is-posted { animation: turn-green 0.45s; }
+  .btn .icon, .out .icon, .latest .icon { transition: transform 0.2s var(--ease); }
+  :is(.btn, .out):hover .icon { transform: translateX(2px); }
+
+  /* The menu folds and unfolds */
+  .shell { transition: grid-template-columns 0.24s var(--ease); }
+  .side-group { animation: drop 0.28s var(--ease) backwards; }
+
+  /* A page opens */
+  .main > :is(.growths, .dash-sheet, .dash-form, .empty), .dash-part, .client-body > * { animation: rise 0.36s var(--ease) backwards; }
+  .client-body:has(.post-line) > * { animation: fade 0.18s backwards; }
+  .dash-part { animation-delay: 0.08s; }
+  .dash-part + .dash-part { animation-delay: 0.14s; }
+  .dash-sheet > .info-part { animation: rise 0.36s var(--ease) backwards; }
+  .dash-sheet > .info-part:nth-child(2) { animation-delay: 0.05s; }
+  .dash-sheet > .info-part:nth-child(3) { animation-delay: 0.1s; }
+  .dash-sheet > .info-part:nth-child(n + 4) { animation-delay: 0.15s; }
+  .table-clients tbody tr { animation: fade 0.3s backwards; }
+  .table-clients tbody tr:nth-child(2) { animation-delay: 0.03s; }
+  .table-clients tbody tr:nth-child(3) { animation-delay: 0.06s; }
+  .table-clients tbody tr:nth-child(4) { animation-delay: 0.09s; }
+  .table-clients tbody tr:nth-child(5) { animation-delay: 0.12s; }
+  .table-clients tbody tr:nth-child(n + 6) { animation-delay: 0.15s; }
+  .main > .notice { animation: drop 0.26s var(--ease) backwards; }
+  .main > .sub { animation: fade 0.3s 0.35s backwards; } /* "Loading" only when it takes a moment */
+
+  /* Charts are drawn */
+  .trend-bar, .trend-extra { transform-box: fill-box; transform-origin: bottom; animation: grow-up 0.5s var(--ease) var(--at, 0s) backwards; }
+  .trend-extra { animation-name: show; animation-delay: 0.45s; }
+  .trend-line { animation: draw 0.8s var(--ease); }
+  .trend-area { animation: show 0.5s 0.4s backwards; }
+  .trend-dot { animation: show 0.2s 0.65s backwards; }
+  .trend-tip { animation: fade 0.12s backwards; }
+
+  /* Windows over the page */
+  :is(.dialog, .viewer, .files)[open] { animation: pop 0.2s var(--ease); }
+  .drawer[open] { animation: slide-in 0.24s var(--ease); }
+  :is(.dialog, .viewer, .files, .drawer)::backdrop { animation: fade 0.2s; }
+}
