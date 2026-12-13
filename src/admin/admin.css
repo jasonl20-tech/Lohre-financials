@@ -263,10 +263,16 @@ a.txn { text-decoration: none; }
 .sheet-post .sheet-clips button { display: inline-flex; color: rgba(44, 40, 48, 0.3); vertical-align: middle; }
 .sheet-post .sheet-clips button:hover, .sheet-post .sheet-clips .has-files { color: var(--ink); }
 .sheet-clips button .icon { width: 14px; height: 14px; }
-/* The posting line at the bottom of the screen. On narrower screens without the account, which stands in the line above */
+/* The posting line at the bottom of the screen. On narrower screens without the account, which stands in the line above.
+   It is always equally high: below the fields is room for what a field adds, such as "Net 200.00 + VAT 40.00", and a
+   warning lies over the end of the list. */
 .client-body:has(.post-line) .told { bottom: 7.25rem; }
-.post-line { position: relative; z-index: 4; margin: 0 calc(-1 * clamp(1.25rem, 3vw, 2.5rem)); padding: 0.7rem clamp(1.25rem, 3vw, 2.5rem) 0.9rem; border-top: 2px solid var(--ink); background: #fff; font-size: 0.875rem; outline: 0; }
-.post-line > p { margin: 0 0 0.6rem; font-size: 0.875rem; }
+.post-line { position: relative; z-index: 4; margin: 0 calc(-1 * clamp(1.25rem, 3vw, 2.5rem)); padding: 0.7rem clamp(1.25rem, 3vw, 2.5rem) 1.5rem; border-top: 2px solid var(--ink); background: #fff; font-size: 0.875rem; outline: 0; }
+.post-line > p { position: absolute; right: 0; left: 0; margin: 0; padding: 0 clamp(1.25rem, 3vw, 2.5rem); }
+.post-line > .row-meta { bottom: 0.3rem; overflow: hidden; font-size: 0.75rem; line-height: 1.3; text-overflow: ellipsis; white-space: nowrap; }
+.post-line > .row-meta .btn-text { font-size: inherit; }
+.post-line > .late { bottom: 100%; padding-top: 0.55rem; padding-bottom: 0.55rem; border-top: 2px solid var(--ink); background: #fff; font-size: 0.875rem; }
+.post-page:has(.post-line > .late) .post-list { padding-bottom: 3.5rem; scroll-padding-bottom: 3.5rem; }
 .post-fields { display: grid; grid-template-columns: [date] 3.6rem [amount] 7.25rem [account] minmax(5rem, 0.8fr) [place] minmax(10rem, 1.4fr) [file] 4.25rem [number] 6.25rem [text] minmax(9rem, 1.8fr) [act] 11.6rem; gap: 0 0.65rem; align-items: center; }
 .post-line.has-tax .post-fields { grid-template-columns: [date] 3.6rem [amount] 7.25rem [account] minmax(5rem, 0.8fr) [vat] 11rem [place] minmax(10rem, 1.4fr) [file] 4.25rem [number] 5.75rem [text] minmax(9rem, 1.6fr) [act] 11.6rem; }
 .on-date { grid-column: date; }
@@ -278,7 +284,8 @@ a.txn { text-decoration: none; }
 .on-text { grid-column: text; }
 .on-vat { position: relative; grid-column: vat; min-width: 0; }
 .on-act { grid-column: act; }
-.post-fields + .post-fields:not(.post-names + .post-fields) { margin-top: 0.4rem; }
+.post-fields:not(.post-names) { min-height: 2.25rem; }
+.post-fields + .post-fields:not(.post-names + .post-fields) { margin-top: 1.25rem; }
 .post-fields > :is(span, strong), :is(.on-place, .on-vat) > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 :is(.on-place, .on-vat) > span { display: block; }
 .post-fields strong { font-weight: 600; font-variant-numeric: tabular-nums; }
@@ -324,8 +331,6 @@ a.txn { text-decoration: none; }
 .account-field { position: relative; display: flex; }
 .account-field .input[role="combobox"] { min-width: 0; }
 .account-kind { position: absolute; top: 100%; left: 0; max-width: 100%; overflow: hidden; margin-top: 0.15rem; color: var(--muted); font-size: 0.75rem; line-height: 1.2; text-overflow: ellipsis; white-space: nowrap; }
-.post-line:has(.account-kind) { padding-bottom: 1.5rem; }
-.post-fields:has(.account-kind) + .post-fields { margin-top: 1.25rem !important; }
 .account-all { display: grid; flex: none; place-items: center; width: 2.2rem; padding: 0; border: 1px solid var(--line-strong); border-left: 0; background: #fff; color: var(--ink); cursor: pointer; }
 .account-all:hover:not(:disabled) { background: var(--ink); color: #fff; }
 .account-all .icon { width: 17px; height: 17px; }
