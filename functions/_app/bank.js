@@ -5,9 +5,9 @@ import { NOT_A_CATEGORY, filesOf, monthIn, sorted, txnOf } from './accounting.js
 import { auditEntry } from './auth.js';
 import { endOf, monthOf, shiftMonth, statesOf, today } from './books.js';
 import { refuse } from './clients.js';
-import { annotate, assign, linesIn, netOf, payWith, unpayWith } from './entries.js';
+import { annotate, assign, even, linesIn, netOf, payWith, unpayWith } from './entries.js';
 import { HttpError, UUID, line, readJson } from './http.js';
-import { isParked, readLedger, readMoves, readPrimanota, readTaxes, readUnpaid, round } from './ledger.js';
+import { isParked, readLedger, readMoves, readPrimanota, readTaxes, readUnpaid, round, taxSideOf } from './ledger.js';
 import { kept, withBooks } from './quickbooks.js';
 
 const isMoney = (account) => ['Bank', 'Credit Card'].includes(account?.type);
@@ -147,11 +147,11 @@ export async function post(ctx) {
   const set = { ...(hasNumber && { DocNumber: line(form.number).slice(0, 21) || undefined }), ...(text !== null && { PrivateNote: text || undefined }) };
   return withBooks(ctx, async ({ read, write, accounts: chart, currency, vat }) => {
     const [taxes, [client]] = await Promise.all([vat ? readTaxes(read) : [], statesOf(ctx.db, ctx.params.id)]);
-    const side = form.entity === 'Deposit' ? 'sales' : 'purchases';
-    const rateOf = (code) => taxes.find((tax) => tax.id === String(code))?.[side];
+    const sideOf = (account) => taxSideOf(form.entity, chart.find((entry) => entry.id === String(account)));
+    const rateOf = (code, account) => taxes.find((tax) => tax.id === String(code))?.[sideOf(account)];
     const nameOf = (lines) => [...new Set(lines.map((part) => chart.find((account) => account.id === part.account)?.name))].join(', ');
     let before;
-    const transaction = await assign({ read, write }, { entity: form.entity, id, vat, set }, (found) => {
+    let transaction = await assign({ read, write }, { entity: form.entity, id, vat, set }, (found) => {
       if (client.months.find((month) => month.month === monthOf(found.TxnDate))?.state === 'closed') refuse('The month of this transaction is closed. Open it again first.');
       before = { total: Number(found.TotalAmt), number: found.DocNumber || '', text: found.PrivateNote || '', lines: linesIn(found, rateOf) || refuse('This transaction has products or payments on it and can only be changed in QuickBooks itself.') };
       const lines = given.map((part) => {
@@ -161,14 +161,15 @@ export async function post(ctx) {
         if (vat && !taxes.some((tax) => tax.id === String(part.tax)) && !isParked(account)) refuse('Please choose the VAT code.');
         const amount = Number(part.amount);
         if (!amount || round(amount) !== amount) refuse('Please enter every amount as a plain number, for example 84.20.');
-        return { account: account.id, tax: part.tax, amount: netOf(amount, rateOf(part.tax)) };
+        return { account: account.id, tax: part.tax, side: sideOf(account.id), amount: netOf(amount, rateOf(part.tax, account.id)) };
       });
       if (!lines.length || Math.abs(round(given.reduce((sum, part) => sum + Number(part.amount), 0) - before.total)) > (given.length > 1 && vat ? 0.02 : 0)) refuse(`The parts must add up to ${before.total.toFixed(2)}.`);
       return lines;
     });
+    if (vat) transaction = await even({ read, write }, form.entity, transaction, before.total);
     // A code that QuickBooks works out in another way than we do would change what was paid. Then it is as it was before.
-    if (vat && Math.abs(round(Number(transaction.TotalAmt) - before.total)) > 0.05) {
-      await assign({ read, write }, { entity: form.entity, id, vat, set: { ...(hasNumber && { DocNumber: before.number || undefined }), ...(text !== null && { PrivateNote: before.text || undefined }) } }, () => before.lines.map((part) => ({ ...part, amount: netOf(part.amount, rateOf(part.tax)) })));
+    if (vat && round(Number(transaction.TotalAmt) - before.total)) {
+      await assign({ read, write }, { entity: form.entity, id, vat, set: { ...(hasNumber && { DocNumber: before.number || undefined }), ...(text !== null && { PrivateNote: before.text || undefined }) } }, () => before.lines.map((part) => ({ ...part, side: sideOf(part.account), amount: netOf(part.amount, rateOf(part.tax, part.account)) }))).then((back) => even({ read, write }, form.entity, back, before.total));
       refuse(`With this VAT code QuickBooks comes to ${Number(transaction.TotalAmt).toFixed(2)} instead of ${before.total.toFixed(2)}, so nothing was changed. Please post this one in QuickBooks.`);
     }
     const name = (transaction.EntityRef || transaction.Line?.[0]?.DepositLineDetail?.Entity)?.name || transaction.PrivateNote || form.entity;

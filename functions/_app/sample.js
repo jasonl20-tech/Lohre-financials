@@ -298,7 +298,7 @@ export function sampleBooks(ledger, store) {
       }
       // Without the tax in it, QuickBooks works it out anew
       const isAnew = isEntry && object.GlobalTaxCalculation && !object.TxnTaxDetail;
-      if (object.Id) list[at] = { ...(isEntry ? (isAnew ? complete(entity, { ...object, TotalAmt: undefined }) : object) : { ...list[at], ...object }), SyncToken: String(Number(object.SyncToken) + 1) };
+      if (object.Id) list[at] = { ...(isEntry ? (isAnew ? complete(entity, { ...object, TotalAmt: undefined }) : object.GlobalTaxCalculation && object.TxnTaxDetail?.TotalTax ? { ...object, TotalAmt: round(object.Line.reduce((sum, line) => sum + Number(line.Amount), 0) + object.TxnTaxDetail.TotalTax) } : object) : { ...list[at], ...object }), SyncToken: String(Number(object.SyncToken) + 1) };
       else {
         if (object.DisplayName && ledger.vendors.concat(ledger.customers).some((person) => person.DisplayName.toLowerCase() === object.DisplayName.toLowerCase())) throw new IntuitError('taken', object.DisplayName);
         const made = { ...(isEntry ? { kind: entity, cleared: '', ...complete(entity, object) } : { Active: true, ...(entity === 'Account' && { FullyQualifiedName: object.Name }), ...object }), Id: nextId(), SyncToken: '0' };

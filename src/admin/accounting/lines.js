@@ -60,10 +60,12 @@ export function taxName(code) {
   return percent && !code.name.includes('%') ? `${percent}% ${code.name}` : code.name;
 }
 export const taxNameIn = ({ taxes }, id) => { const code = taxes.find((entry) => entry.id === id); return code && taxName(code); };
+// What a reverse charge is for, by the names QuickBooks gives the British codes
+const REVERSED = [[/\bRC SG\b/, 'Services from a supplier abroad.'], [/\bECS\b/, 'Services from a supplier in the EU.'], [/\bECG\b/, 'Goods from the EU to Northern Ireland.'], [/\bRC CIS\b/, 'Building services within the UK.'], [/\bRC MPCC/, 'Mobile phones and computer chips within the UK.']];
 /** When a code is the right one, in words; nothing where its name does not tell what it is. */
 export function taxHint(code, side) {
   const buys = side === 'purchases';
-  if (buys && code.reverse) return `No VAT on the invoice, because the customer declares it, as with services from abroad. ${code.reverse}% is owed and at once reclaimed, as far as it may be.`;
+  if (buys && code.reverse) return `${REVERSED.find(([name]) => name.test(code.name))?.[1] || 'Reverse charge.'} No VAT on the invoice, because the customer declares it: ${code.reverse}% is owed and at once reclaimed, as far as it may be.`;
   if (code[side]) return buys ? `The invoice shows ${code[side]}% VAT, and it may be reclaimed.` : `Our client's invoice shows ${code[side]}% VAT, which is owed.`;
   if (/no vat|out of scope/i.test(code.name)) return buys ? 'Not part of the VAT return, such as wages, fines and private money.' : 'Not part of the VAT return, such as loans and private money.';
   if (/exempt/i.test(code.name)) return 'Exempt by law, such as certain financial services.';

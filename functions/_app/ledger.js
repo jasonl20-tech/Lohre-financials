@@ -241,11 +241,30 @@ export async function readJournal(read, accounts, from, to, multicurrency) {
   return [...found.values()];
 }
 
-const SALES = ['Invoice', 'SalesReceipt', 'CreditMemo', 'RefundReceipt', 'Deposit'];
+// What counts as a sale and what as a purchase for the tax, and whether it adds to it or takes away from it
+const TAXED = { sales: { Invoice: 1, SalesReceipt: 1, CreditMemo: -1, RefundReceipt: -1, Deposit: 1 }, purchases: { Bill: 1, Purchase: 1, VendorCredit: -1 } };
+/** Whose tax it is, 'sales' or 'purchases'. Money that comes back on an account of costs takes away from the tax on purchases. */
+export const taxSideOf = (entity, account) => (entity in TAXED.sales && !(entity === 'Deposit' && /expense|cost of goods/i.test(account?.type)) ? 'sales' : 'purchases');
+const rowsOf = async (read, entity, from, to) => (await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${to}' orderby TxnDate desc maxresults 1000` })).QueryResponse?.[entity] || [];
+
+/** The VAT codes on the lines of transactions between two days: Map(transaction: [{ account, amount, code }]). */
+async function readCodes(read, entities, from, to) {
+  const found = new Map();
+  await Promise.all(entities.map(async (entity) => {
+    for (const row of await rowsOf(read, entity, from, to)) {
+      found.set(`${entity}/${row.Id}`, (row.Line || []).flatMap((line) => {
+        const detail = line[line.DetailType];
+        return detail?.TaxCodeRef ? [{ account: (detail.AccountRef || detail.ItemAccountRef)?.value, amount: Math.abs(Number(line.Amount)), code: String(detail.TaxCodeRef.value) }] : [];
+      }));
+    }
+  }));
+  return found;
+}
+
 /**
  * The transactions between two days as a primanota: one record for each contra account, so a transaction over three
  * accounts makes two of them. amount: positive where the account is debited, with the VAT in it as with a tax key in
- * DATEV; tax: the VAT code it was worked out with. Where no rate fits, the VAT makes a record of its own.
+ * DATEV; tax: the VAT code on it in QuickBooks. Where the code does not come to the VAT, the VAT makes a record of its own.
  */
 export async function readPrimanota(read, accounts, from, to, { taxes, multicurrency }) {
   const { items } = await readLedger(read, { accounts, ids: null, from, to, multicurrency, splits: false });
@@ -256,27 +275,35 @@ export async function readPrimanota(read, accounts, from, to, { taxes, multicurr
   const sum = (list) => round(list.reduce((total, item) => total + debit(item), 0));
   const transactions = new Map();
   for (const item of items.filter(debit)) { const txn = `${item.entity || item.type}/${item.id}`; transactions.set(txn, [...(transactions.get(txn) || []), item]); }
-  return [...transactions.values()].flatMap((lines) => {
+  const used = taxes.length ? await readCodes(read, Object.values(TAXED).flatMap(Object.keys).filter((entity) => items.some((item) => item.entity === entity)), from, to) : new Map();
+  return [...transactions].flatMap(([txn, lines]) => {
     // Of two bank accounts it is the one the money left, otherwise the one with the largest amount
     const left = (item) => Number(!rankOf(item) && debit(item) < 0);
     const [own] = [...lines].sort((a, b) => rankOf(a) - rankOf(b) || left(b) - left(a) || Math.abs(debit(b)) - Math.abs(debit(a)));
     const elsewhere = lines.filter((item) => item.account_id !== own.account_id);
     let others = elsewhere.length ? elsewhere : lines.filter((item) => item !== own);
     const nets = others.filter((item) => !isTax(item));
-    const [net, tax] = [sum(nets), sum(others.filter(isTax))];
-    const rateOf = (code) => code[SALES.includes(own.entity) ? 'sales' : 'purchases'];
-    const code = net && tax ? taxes.find((entry) => rateOf(entry) && Math.abs((net * rateOf(entry)) / 100 - tax) <= 0.02) : null;
-    // A reverse charge stands on the VAT account twice, as owed and as reclaimed
-    const twice = Math.max(0, ...others.filter(isTax).map((item) => Math.abs(debit(item))));
-    const reversed = twice && !tax ? taxes.find((entry) => entry.reverse && Math.abs((Math.abs(net) * entry.reverse) / 100 - twice) <= 0.02) : null;
-    if (reversed) others = nets;
-    if (code) {
-      let rest = round(net + tax);
-      others = nets.map((item, index) => { const gross = index === nets.length - 1 ? rest : round(debit(item) * (1 + rateOf(code) / 100)); rest = round(rest - gross); return { ...item, debit: gross, credit: 0 }; });
+    const coded = used.get(txn) || [];
+    const codeOf = (item) => {
+      const here = coded.filter((line) => line.account === item.account_id);
+      const line = here.find((entry) => entry.amount === Math.abs(debit(item))) || here[0] || (coded.every((entry) => entry.code === coded[0].code) && coded[0]);
+      return taxes.find((entry) => entry.id === line?.code);
+    };
+    const parts = nets.map((item) => {
+      const code = codeOf(item);
+      const rate = code?.[taxSideOf(own.entity, known.get(item.account_id))] || 0;
+      return { ...item, code: code?.id, rate, debit: round(debit(item) * (1 + rate / 100)), credit: 0 };
+    });
+    // A reverse charge comes to nothing on the VAT account and needs no record
+    const off = round(sum(nets) + sum(others.filter(isTax)) - sum(parts));
+    if (nets.length && (!off || (Math.abs(off) <= 0.02 * parts.length && parts.some((part) => part.rate)))) {
+      const largest = parts.filter((part) => part.rate).sort((x, y) => Math.abs(y.debit) - Math.abs(x.debit))[0];
+      if (off) largest.debit = round(largest.debit + off);
+      others = parts;
     }
     return others.map((item) => ({
       id: own.id, type: own.type, entity: own.entity, date: own.date, number: own.number, name: own.name || item.name, memo: item.memo || own.memo, amount: -debit(item),
-      account: own.account, account_id: own.account_id, contra: item.account, contra_id: item.account_id, tax: (code || reversed)?.id || null,
+      account: own.account, account_id: own.account_id, contra: item.account, contra_id: item.account_id, tax: item.code || null,
     }));
   });
 }
@@ -490,9 +517,6 @@ export async function readTaxes(read) {
 }
 
 // ---------- Tax ----------
-// What counts as a sale and what as a purchase for the tax, and whether it adds to it or takes away from it
-const TAXED = { sales: { Invoice: 1, SalesReceipt: 1, CreditMemo: -1, RefundReceipt: -1, Deposit: 1 }, purchases: { Bill: 1, Purchase: 1, VendorCredit: -1 } };
-
 /**
  * The tax on sales and, with VAT, on purchases between two days: { sales, purchases, items, more }, each side being
  * { net, tax, rates: [{ name, net, tax }] }, in the currency of the company. items: every transaction behind it.
@@ -501,11 +525,18 @@ const TAXED = { sales: { Invoice: 1, SalesReceipt: 1, CreditMemo: -1, RefundRece
 export async function readTax(read, accounts, from, to, vat) {
   const money = new Set(accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type)).map((account) => account.id));
   const sides = vat ? ['sales', 'purchases'] : ['sales'];
-  const rates = new Map((await all(read, 'TaxRate', '')).map((rate) => [String(rate.Id), text(rate.Name, 100)]));
+  const [rateList, codeList] = await Promise.all([all(read, 'TaxRate', ''), vat ? all(read, 'TaxCode', '') : []]);
+  const rates = new Map(rateList.map((rate) => [String(rate.Id), text(rate.Name, 100)]));
+  // A VAT code is known by its own name. Those of its rates, such as "RCSP-20.0", stand nowhere in QuickBooks itself.
+  const codesWith = (rate) => codeList.filter((code) => [code.PurchaseTaxRateList, code.SalesTaxRateList].some((list) => list?.TaxRateDetail?.some((entry) => String(entry.TaxRateRef?.value) === rate)));
+  const nameOf = (rate, lines) => {
+    const codes = codesWith(rate);
+    return text((codes.find((code) => lines.some((line) => line[line.DetailType]?.TaxCodeRef?.value === String(code.Id))) || codes[0])?.Name, 100) || rates.get(rate);
+  };
   const items = [];
   let more = false;
   await Promise.all(sides.flatMap((side) => Object.entries(TAXED[side]).map(async ([entity, direction]) => {
-    const rows = (await read('query', { query: `select * from ${entity} where TxnDate >= '${from}' and TxnDate <= '${to}' orderby TxnDate desc maxresults 1000` })).QueryResponse?.[entity] || [];
+    const rows = await rowsOf(read, entity, from, to);
     more ||= rows.length === 1000;
     for (const row of rows) {
       const tax = Number(row.TxnTaxDetail?.TotalTax) || 0;
@@ -513,16 +544,18 @@ export async function readTax(read, accounts, from, to, vat) {
       const booked = (row.Line || []).map((line) => line[line.DetailType]?.AccountRef?.value).filter(Boolean);
       // Money put on the bank is a sale only with a tax, and paying off a card is no purchase
       if ((entity === 'Deposit' && !tax && !lines.length) || (entity === 'Purchase' && booked.length && booked.every((id) => money.has(id)))) continue;
-      const sign = direction * (row.Credit ? -1 : 1) * (Number(row.ExchangeRate) || 1);
+      // Money that came back from a supplier takes away from the tax on purchases
+      const isBack = entity === 'Deposit' && vat && (row.Line || []).some((line) => line.DepositLineDetail?.TaxApplicableOn === 'Purchase');
+      const sign = direction * (row.Credit || isBack ? -1 : 1) * (Number(row.ExchangeRate) || 1);
       const net = round((Number(row.TotalAmt) || 0) - tax);
-      const parts = lines.map(({ Amount, TaxLineDetail: detail }) => ({ name: rates.get(String(detail.TaxRateRef?.value)) || `${detail.TaxPercent ?? 0}%`, net: Number(detail.NetAmountTaxable) || 0, tax: Number(Amount) || 0 }));
+      const parts = lines.map(({ Amount, TaxLineDetail: detail }) => ({ name: nameOf(String(detail.TaxRateRef?.value), row.Line || []) || `${detail.TaxPercent ?? 0}%`, net: Number(Amount) < 0 ? 0 : Number(detail.NetAmountTaxable) || 0, tax: Number(Amount) || 0 })); // a reverse charge has two lines for the same amount
       if (!parts.length && tax) parts.push({ name: `${net ? Math.round((tax / net) * 1000) / 10 : 0}%`, net, tax });
       // Several American taxes lie on the same amount, VAT rates each on their own
       const taxed = vat ? parts.reduce((sum, part) => sum + part.net, 0) : Math.max(0, ...parts.map((part) => part.net));
       if (Math.abs(round(net - taxed)) > 0.01 && net - taxed > 0) parts.push({ name: null, net: round(net - taxed), tax: 0 });
       const person = row.CustomerRef || row.VendorRef || row.EntityRef;
       items.push({
-        side, entity, id: String(row.Id), date: text(row.TxnDate, 10), number: text(row.DocNumber, 40), name: text(person?.name, 120), memo: text(row.PrivateNote, 200),
+        side: isBack ? 'purchases' : side, entity, id: String(row.Id), date: text(row.TxnDate, 10), number: text(row.DocNumber, 40), name: text(person?.name, 120), memo: text(row.PrivateNote, 200),
         net: round(net * sign), tax: round(tax * sign), parts: parts.map((part) => ({ name: part.name, net: round(part.net * sign), tax: round(part.tax * sign) })),
       });
     }

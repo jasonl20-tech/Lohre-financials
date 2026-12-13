@@ -42,17 +42,17 @@ export async function recategorize(books, { entity, id, from, to, lines = null }
   return { transaction, lines: moved };
 }
 
-/** The lines of a transaction that does nothing but put money on accounts: [{ account, tax, amount }], otherwise null. rateOf(code): its tax in percent. */
+/** The lines of a transaction that does nothing but put money on accounts: [{ account, tax, amount }], otherwise null. rateOf(code, account): its tax in percent. */
 export function linesIn(found, rateOf) {
   const own = found.Line || [];
   if (!own.length || own.some((line) => !line[line.DetailType]?.AccountRef || line.LinkedTxn?.length)) return null;
   if (own.length === 1) return [{ account: own[0][own[0].DetailType].AccountRef.value, tax: own[0][own[0].DetailType].TaxCodeRef?.value || null, amount: Number(found.TotalAmt) }];
-  return own.map((line) => { const { AccountRef: account, TaxCodeRef: tax } = line[line.DetailType]; return { account: account.value, tax: tax?.value || null, amount: round(Number(line.Amount) * (1 + (rateOf(tax?.value) || 0) / 100)) }; });
+  return own.map((line) => { const { AccountRef: account, TaxCodeRef: tax } = line[line.DetailType]; return { account: account.value, tax: tax?.value || null, amount: round(Number(line.Amount) * (1 + (rateOf(tax?.value, account.value) || 0) / 100)) }; });
 }
 
 /**
- * Puts a whole transaction on other accounts. linesOf(transaction) returns the new lines, [{ account, tax, amount }] with
- * amounts without tax, and may refuse. vat: the tax is then worked out anew from the codes of the lines. set: what else
+ * Puts a whole transaction on other accounts. linesOf(transaction) returns the new lines, [{ account, tax, side, amount }]
+ * with amounts without tax, and may refuse. vat: the tax is then worked out anew from the codes of the lines. set: what else
  * changes on the transaction, such as its number.
  */
 export const assign = (books, { entity, id, vat, set }, linesOf) => change(books, entity, id, (found) => {
@@ -60,12 +60,34 @@ export const assign = (books, { entity, id, vat, set }, linesOf) => change(books
   const [first] = found.Line;
   const type = first.DetailType;
   const Line = lines.map((line, index) => {
-    const old = found.Line[index] || { Description: first.Description, DetailType: type, [type]: first[type] };
+    const known = found.Line[index] || { Description: first.Description, DetailType: type, [type]: first[type] };
+    // QuickBooks keeps the side of the tax on the line of a deposit for good. On the other side it has to be a new line.
+    const isOther = vat && type === 'DepositLineDetail' && known[type].TaxApplicableOn !== appliesTo(line.side);
+    const old = isOther ? { ...known, Id: undefined, LineNum: undefined } : known;
     // The amounts of the old tax would contradict the new one
-    return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined }) } };
+    return { ...old, Amount: line.amount, [type]: { ...old[type], AccountRef: ref(line.account), ...(vat && { TaxCodeRef: line.tax ? ref(line.tax) : undefined, TaxInclusiveAmt: undefined, TaxAmount: undefined, ...(type === 'DepositLineDetail' && { TaxApplicableOn: appliesTo(line.side) }) }) } };
   });
   return { ...found, ...set, Line, ...(vat && { GlobalTaxCalculation: 'TaxExcluded', TxnTaxDetail: undefined }) };
 });
+
+// Without this QuickBooks takes the tax on a deposit for one on purchases, and it lands in the wrong box of the VAT return
+const appliesTo = (side) => (side === 'purchases' ? 'Purchase' : 'Sales');
+
+/**
+ * Makes a transaction come to the amount that was really paid. QuickBooks rounds the tax itself, and an amount such as
+ * 33.33 with 20% in it cannot be met that way: the missing cent goes on the tax. Returns the transaction.
+ */
+export async function even(books, entity, made, gross) {
+  const off = round(gross - Number(made.TotalAmt));
+  if (!off || Math.abs(off) > 0.05 || !made.TxnTaxDetail?.TotalTax) return made;
+  return change(books, entity, made.Id, (found) => {
+    const { TxnTaxDetail: tax } = found;
+    const lines = tax.TaxLine || [];
+    // Not on one of the two that make up a reverse charge, they must stay the same
+    const [largest] = lines.filter((line) => line.Amount && !lines.some((other) => Number(other.Amount) === -Number(line.Amount))).sort((a, b) => b.Amount - a.Amount);
+    return { ...found, TxnTaxDetail: { ...tax, TotalTax: round(Number(tax.TotalTax) + off), ...(tax.TaxLine && { TaxLine: lines.map((line) => (line === largest ? { ...line, Amount: round(Number(line.Amount) + off) } : line)) }) } };
+  });
+}
 
 /** Gives a transaction another text, and nothing else. check(transaction) may refuse. */
 export const annotate = (books, { entity, id, text }, check) => change(books, entity, id, (found) => { check(found); return { ...found, PrivateNote: text || undefined }; });
@@ -130,7 +152,7 @@ export function netOf(gross, rate) {
  * The kinds of entries that can be recorded, as Intuit wants them: kind(entry) is [entity, object].
  * entry: { date, due, number, memo, currency (only with several currencies), account, to, name: { id }, lines, paid }
  *   account: where the money comes from or goes to, { id, type }; to: the other account of a transfer
- *   lines: [{ account, item, amount (without tax), text, tax (a VAT code), side ('debit' or 'credit'), name }]
+ *   lines: [{ account, item, amount (without tax), text, tax (a VAT code), side ('debit' or 'credit', for a deposit 'sales' or 'purchases'), name }]
  *   paid: what a payment is for, { id, amount }
  */
 const KINDS = {
@@ -148,7 +170,7 @@ const KINDS = {
   deposit: (entry) => ['Deposit', {
     DepositToAccountRef: ref(entry.account.id),
     ...linesOf(entry, 'DepositLineDetail', (line) => ({
-      AccountRef: ref(line.account), ...(entry.name && { Entity: { ...ref(entry.name.id), type: 'CUSTOMER' } }), ...(line.tax && { TaxCodeRef: ref(line.tax), TaxApplicableOn: 'Sales' }),
+      AccountRef: ref(line.account), ...(entry.name && { Entity: { ...ref(entry.name.id), type: 'CUSTOMER' } }), ...(line.tax && { TaxCodeRef: ref(line.tax), TaxApplicableOn: appliesTo(line.side) }),
     })),
   }],
   transfer: (entry) => ['Transfer', { FromAccountRef: ref(entry.account.id), ToAccountRef: ref(entry.to.id), Amount: entry.lines[0].amount }],
@@ -177,14 +199,16 @@ const costs = (entry) => linesOf(entry, 'AccountBasedExpenseLineDetail', (line) 
 
 /**
  * Records a new entry. request: a number of our own, with which the same entry is never recorded twice.
- * Returns { entity, id, total }, total being the amount as QuickBooks worked it out.
+ * gross: what it should come to with the tax. Returns { entity, id, total }, total being the amount QuickBooks has it with.
  */
-export async function record({ write }, kind, entry, request) {
+export async function record(books, kind, entry, request, gross) {
   const [entity, object] = KINDS[kind](entry);
-  const { [entity]: made } = await write(entity, {
+  let { [entity]: made } = await books.write(entity, {
     TxnDate: entry.date, ...(entry.number && { DocNumber: entry.number }), ...(entry.memo && { PrivateNote: entry.memo }), ...(entry.currency && { CurrencyRef: ref(entry.currency) }), ...object,
   }, { request });
   if (!made?.Id) throw new IntuitError('failed', `${entity} was not returned`);
+  // It is recorded already, so a cent that cannot be put right is only told
+  if (gross) made = await even(books, entity, made, gross).catch((error) => { console.error(`even ${entity}/${made.Id}: ${error.message}`); return made; });
   return { entity, id: String(made.Id), total: Number(made.TotalAmt ?? made.Amount) || 0 };
 }
 

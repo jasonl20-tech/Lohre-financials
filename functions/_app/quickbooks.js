@@ -127,7 +127,7 @@ export async function withBooks(ctx, work) {
   }
 }
 
-const SHAPE = 1; // to be raised when a page keeps its data in another form than before
+const SHAPE = 2; // to be raised when a page keeps its data in another form than before
 /**
  * What a page reads from QuickBooks, from our own copy as long as nothing has changed in the books. read() asks QuickBooks.
  * Our own postings, a change that Intuit reports or that the check every minute finds, and "Sync" end the copy.

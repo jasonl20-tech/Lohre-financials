@@ -6,7 +6,7 @@ import { amountOf, refuse } from './clients.js';
 import { storeEntries } from './documents.js';
 import { ENTRY_KINDS, addAccount, addName, attach, netOf, record, unrecord } from './entries.js';
 import { HttpError, UUID, line, readJson } from './http.js';
-import { entityNamed, readItems, readName, readNames, readTaxes, round } from './ledger.js';
+import { entityNamed, readItems, readName, readNames, readTaxes, round, taxSideOf } from './ledger.js';
 import { withBooks } from './quickbooks.js';
 
 const MONEY = ['Bank', 'Credit Card'];
@@ -81,14 +81,15 @@ export async function entryAdd(ctx) {
         const amount = Number(amountOf(raw.amount, 'Please enter every amount as a plain number, for example 84.20.'));
         if (!(amount > 0)) refuse('Please enter an amount on every line.');
         const tax = taxes.length ? taxes.find((code) => code.id === String(raw.tax)) || refuse('Please choose a VAT code on every line.') : null;
-        const made = { amount: netOf(amount, tax?.[NAMES[kind] === 'Vendor' ? 'purchases' : 'sales']), text: line(raw.text).slice(0, 1000) || null, tax: tax?.id };
+        const side = kind === 'deposit' ? taxSideOf('Deposit', accounts.find((account) => account.id === String(raw.account))) : NAMES[kind] === 'Vendor' ? 'purchases' : 'sales';
+        const made = { amount: netOf(amount, tax?.[side]), text: line(raw.text).slice(0, 1000) || null, tax: tax?.id };
         if (SELLS.includes(kind)) made.item = (items.find((item) => item.id === String(raw.item)) || refuse('Please choose a product or service on every line.')).id;
         else if (kind === 'journal') {
           const account = accountOf(raw.account, () => true, 'Please choose an account on every line.');
           Object.assign(made, { account: account.id, side: raw.side === 'credit' ? 'credit' : 'debit' });
           const entity = NAME_OF_ACCOUNT[account.type];
           if (entity) made.name = { ...(await personOf(entity, raw.name, `-${index}`) || refuse(`Please choose the ${entity === 'Vendor' ? 'supplier' : 'customer'} for “${account.name}”.`)), type: entity };
-        } else if (kind !== 'transfer') made.account = accountOf(raw.account, isCategory, 'Please choose a category on every line.').id;
+        } else if (kind !== 'transfer') Object.assign(made, { account: accountOf(raw.account, isCategory, 'Please choose a category on every line.').id, side });
         entry.lines.push(made);
         if (made.side !== 'credit') gross = round(gross + amount);
       }
@@ -104,7 +105,7 @@ export async function entryAdd(ctx) {
     if (multicurrency) entry.currency = entry.name?.currency || entry.account?.currency || currency;
 
     const name = entry.name?.name || entry.memo || entry.lines?.[0].text || null;
-    const made = { ...await record({ write }, kind, entry, form.request), expected: gross, name, currency: entry.currency || currency };
+    const made = { ...await record({ read, write }, kind, entry, form.request, vat && gross), expected: gross, name, currency: entry.currency || currency };
     await ctx.db.batch([
       ['UPDATE portal.qbo_connections SET changed_at = now() WHERE client_id = $1', [ctx.params.id]],
       auditEntry(ctx.user.id, 'entry_added', ctx.params.id, { txn: `${made.entity}/${made.id}`, kind, name, date: entry.date, request: form.request, made }),
