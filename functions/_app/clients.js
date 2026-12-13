@@ -135,8 +135,8 @@ export const PEOPLE_SQL = `SELECT u.id, u.name, u.email, u.status, u.is_owner, u
 export async function client(ctx) {
   const item = await loadClient(ctx);
   const [[state], people] = await Promise.all([statesOf(ctx.db, item.id), ctx.db.query(`${PEOPLE_SQL} WHERE u.client_id = $1 ORDER BY u.created_at`, [item.id])]);
-  const { months, books, todos, unanswered, unsorted, quickbooks, environment, asked, requests } = state;
-  return { ...item, people, months, books, todos, unanswered, unsorted, quickbooks, environment, asked, requests, today: today() };
+  const { months, books, todos, unanswered, unsorted, quickbooks, environment, asked, requests, picture } = state;
+  return { ...item, picture, people, months, books, todos, unanswered, unsorted, quickbooks, environment, asked, requests, today: today() };
 }
 
 export async function clientSave(ctx) {

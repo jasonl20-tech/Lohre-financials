@@ -11,7 +11,7 @@ import { figuresOf } from './Overview.jsx';
 import { GROUPS, Reading, Screen, accountName, byNumber, useAccounts, useClient } from './parts.jsx';
 
 /** What a report of QuickBooks is about, and its most important number: of(sum, previous) with the sums of the groups of accounts. */
-const REPORTS = {
+export const REPORTS = {
   ProfitAndLoss: ['Profit and loss', 'Net profit', (sum) => sum('Income') - sum('Costs')],
   BalanceSheet: ['Balance sheet', 'Everything the company has', (sum, type) => sum('Assets') + type('Bank') + type('Accounts Receivable')],
   CashFlow: ['Cash flow', 'Change on the bank accounts', (_, type, before) => type('Bank') - before('Bank')],
@@ -25,7 +25,7 @@ const ANALYSIS = {
   CustomerSales: ['Sales by customer', 'Who brings in how much'],
   VendorExpenses: ['Spending by supplier', 'Where the money goes'],
 };
-const ONE_DAY = ['BalanceSheet', 'AgedReceivables', 'AgedPayables']; // reports for a day, not for a period
+export const ONE_DAY = ['BalanceSheet', 'AgedReceivables', 'AgedPayables']; // reports for a day, not for a period
 
 export default function Reports({ item }) {
   if (item === 'months') return <Months />;
@@ -75,6 +75,29 @@ function useRange() {
 const shown = (value) => (/^-?[\d,]*\.?\d+$/.test(value) ? figure(value.replace(/,/g, '')) : value);
 const WITH_ACCOUNTS = ['ProfitAndLoss', 'BalanceSheet', 'TrialBalance']; // their lines are accounts and open the sheet
 
+/** The lines of a report. accountAt(id): address of the sheet of an account, if its lines are accounts. */
+export function ReportTable({ report, accountAt }) {
+  if (!report.rows.length) return <Empty>QuickBooks has no figures for this period.</Empty>;
+  return (
+    <div className="report-scroll">
+      <table>
+        {report.columns.filter(Boolean).length > 1 && <thead><tr>{report.columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr></thead>}
+        <tbody>
+          {report.rows.map((row, index) => (
+            <tr key={index} className={`report-${row.kind}${row.kind === 'total' && !row.level ? ' report-sum' : ''}`}>
+              {row.cells.map((cell, place) => (place ? <td key={place}>{shown(cell)}</td> : (
+                <th key={place} scope="row" colSpan={row.cells.length === 1 ? report.columns.length : undefined} style={{ '--level': row.level }}>
+                  {row.id && row.kind !== 'total' && accountAt ? <Link className="plain" to={accountAt(row.id)}>{cell}</Link> : cell}
+                </th>
+              )))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 function Report({ name }) {
   const { path, month, client, at } = useClient();
   const [year, range] = useRange();
@@ -89,24 +112,7 @@ function Report({ name }) {
             <h2>{title}</h2>
             <p className="sub">{joined(client.legal_name || client.name, report.from ? `${dateText(report.from)} to ${dateText(report.to)}` : `As of ${dateText(report.to)}`, report.currency, BASES[report.basis?.toLowerCase()] && `${BASES[report.basis.toLowerCase()]} basis`)}</p>
           </header>
-          {report.rows.length ? (
-            <div className="report-scroll">
-              <table>
-                {report.columns.filter(Boolean).length > 1 && <thead><tr>{report.columns.map((column, index) => <th key={index} scope="col">{column}</th>)}</tr></thead>}
-                <tbody>
-                  {report.rows.map((row, index) => (
-                    <tr key={index} className={`report-${row.kind}${row.kind === 'total' && !row.level ? ' report-sum' : ''}`}>
-                      {row.cells.map((cell, place) => (place ? <td key={place}>{shown(cell)}</td> : (
-                        <th key={place} scope="row" colSpan={row.cells.length === 1 ? report.columns.length : undefined} style={{ '--level': row.level }}>
-                          {row.id && row.kind !== 'total' && WITH_ACCOUNTS.includes(name) ? <Link className="plain" to={at(`accounts/${row.id}`)}>{cell}</Link> : cell}
-                        </th>
-                      )))}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          ) : <Empty>QuickBooks has no figures for this period.</Empty>}
+          <ReportTable report={report} accountAt={WITH_ACCOUNTS.includes(name) && ((account) => at(`accounts/${account}`))} />
         </Card>
       )}
     </Screen>

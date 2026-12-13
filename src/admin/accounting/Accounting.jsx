@@ -74,7 +74,7 @@ export default function Accounting() {
 }
 
 /** What was just done, at the bottom of the screen, with the way to take it back. */
-function Told({ text, undo, close }) {
+export function Told({ text, undo, close }) {
   const back = useAction(undo, { onDone: close });
   return (
     <div className="told" role="status">

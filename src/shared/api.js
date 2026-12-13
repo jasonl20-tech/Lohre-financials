@@ -40,9 +40,9 @@ export function upload(path, file, fields = {}) {
   return request('POST', path, form);
 }
 
-/** Data of an address, kept while moving between pages. every: refresh in seconds while the page is open. */
-export const useApi = (path, { every = 0, enabled = true } = {}) =>
-  useQuery({ queryKey: [path], queryFn: () => get(path), refetchInterval: every ? every * 1000 : false, enabled });
+/** Data of an address, kept while moving between pages. every: refresh in seconds while the page is open. keep: how many seconds it counts as fresh, for what is read from QuickBooks each time. */
+export const useApi = (path, { every = 0, enabled = true, keep } = {}) =>
+  useQuery({ queryKey: [path], queryFn: () => get(path), refetchInterval: every ? every * 1000 : false, enabled, ...(keep && { staleTime: keep * 1000, gcTime: keep * 1000 }) });
 
 /**
  * A change on the server. run() carries it out and refreshes everything on screen, or only the addresses in refresh.

@@ -70,6 +70,7 @@ const ROUTES = {
     ['GET', '/clients/:id/accounting/entry', accounting.entry],
     ['GET', '/clients/:id/accounting/transactions', accounting.transactions],
     ['GET', '/clients/:id/accounting/unpaid', accounting.unpaid],
+    ['GET', '/clients/:id/accounting/trade', accounting.trade],
     ['GET', '/clients/:id/accounting/unsorted', accounting.unsorted],
     ['POST', '/clients/:id/accounting/category', accounting.categorySave],
     ['POST', '/clients/:id/accounting/question', accounting.questionAsk],

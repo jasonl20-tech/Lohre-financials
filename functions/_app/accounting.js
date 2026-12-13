@@ -6,7 +6,7 @@ import { STEPS, endOf, monthOf, shiftMonth, statesOf, today, yearStart } from '.
 import { amountOf, refuse } from './clients.js';
 import { recategorize } from './entries.js';
 import { HttpError, line, lines, readJson } from './http.js';
-import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readEntry, readFilesOf, readLedger, readMoves, readUnpaid, readUnsorted, round, sidesOf, tableOf } from './ledger.js';
+import { entityNamed, growsByDebit, isChangeable, isYearly, readAccountMonths, readBalance, readEntry, readFilesOf, readLedger, readMoves, readTrade, readUnpaid, readUnsorted, round, sidesOf, tableOf } from './ledger.js';
 import { withBooks } from './quickbooks.js';
 
 const MONTH = /^20\d\d-(0[1-9]|1[0-2])-01$/;
@@ -186,6 +186,14 @@ export const transactions = (ctx) => withBooks(ctx, async ({ read, accounts: cha
 export const unpaid = (ctx) => withBooks(ctx, async ({ read, currency }) => {
   const [invoices, bills] = await Promise.all(['Invoice', 'Bill'].map((entity) => readUnpaid(read, entity, today())));
   return { currency, today: today(), invoices, bills };
+});
+
+/** What the company sold or bought in the last twelve months, with its customers or suppliers. */
+export const trade = (ctx) => withBooks(ctx, async ({ read, accounts: chart, currency }) => {
+  const side = ctx.url.searchParams.get('side');
+  if (!['sales', 'purchases'].includes(side)) throw new HttpError(400);
+  const from = shiftMonth(monthOf(today()), -11);
+  return { currency, today: today(), from, ...await readTrade(read, chart, side, from, today()) };
 });
 
 /** What QuickBooks says about the steps of a month: how much of the bank is reconciled, and which payments have a document. */

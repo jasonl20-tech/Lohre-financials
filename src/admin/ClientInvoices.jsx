@@ -32,27 +32,6 @@ function Missing({ client, data }) {
   );
 }
 
-/** The latest invoices, for the overview. */
-export function InvoicesCard({ client }) {
-  const { data } = useApi(`/clients/${client.id}/invoices`);
-  if (!data) return null;
-  const open = openOf(data.invoices);
-  return (
-    <Card title="Our invoices" aside={data.customer && <Link to={`/clients/${client.id}/invoices`}>{open ? `${exact(open, data.invoices[0].currency)} open` : 'All invoices'}</Link>}>
-      {!data.customer ? <Missing client={client} data={data} /> : data.invoices.length ? (
-        <ul className="rows">
-          {data.invoices.slice(0, 3).map((invoice) => (
-            <li className="row row-small" key={invoice.id}>
-              <span className="row-main"><span>{exact(invoice.total, invoice.currency)}</span><span className="row-meta">{joined(invoice.number && `No. ${invoice.number}`, dayText(invoice.issued))}</span></span>
-              <span className="row-side"><Standing invoice={invoice} today={client.today} /></span>
-            </li>
-          ))}
-        </ul>
-      ) : <Empty>No invoice yet.</Empty>}
-    </Card>
-  );
-}
-
 export default function Invoices({ client }) {
   const { data, error } = useApi(`/clients/${client.id}/invoices`);
   const change = useAction(() => post(`/clients/${client.id}/customer`, { customer: null }));

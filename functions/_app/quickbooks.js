@@ -9,7 +9,7 @@ import { readFirmInvoices, storeInvoices } from './billing.js';
 import { endOf, monthOf, shiftMonth, today } from './books.js';
 import { HttpError, UUID, moved, readBody, readJson } from './http.js';
 import { approvalAddress, companyAt, exchangeCode, hasChanged, readNotice, refreshTokens, revoke, settings } from './intuit.js';
-import { readBooks, readCompany, readFiles, readMonths, reportRanges } from './ledger.js';
+import { largest, readBooks, readCompany, readFiles, readMonths, reportRanges } from './ledger.js';
 import { sampleBooks } from './sample.js';
 import { isToken, randomToken, seal, sha256Hex, unseal } from './security.js';
 
@@ -292,7 +292,7 @@ async function readClient(ctx, clientId, all = false) {
     const now = today();
     // Transactions without a category count from the first month we keep, at most twelve months back
     const since = [[row.books_from, reportRanges(now)[0].months[0]].sort().at(-1), now].sort()[0];
-    const [months, { accounts, balances, work }, files, invoices] = await Promise.all([
+    const [{ months, totals }, { accounts, balances, work }, files, invoices] = await Promise.all([
       readMonths(read, now), readBooks(read, now, company, since),
       // Without the list of files everything else is still worth keeping
       readFiles(read, since).catch((error) => { if (error.code !== 'failed') throw error; logError(`files ${clientId}`, error); return null; }),
@@ -310,7 +310,7 @@ async function readClient(ctx, clientId, all = false) {
       // A change reported while we were reading may not be in these figures, so it stays marked
       [`UPDATE portal.qbo_connections SET synced_at = $2, full_read_at = $2, sync_started_at = NULL, sync_error = NULL, changed_at = CASE WHEN changed_at > $2 THEN changed_at END,
           company = $3::jsonb, balances = $4::jsonb, work = $5::jsonb, accounts = $6::jsonb WHERE client_id = $1`,
-        [clientId, row.started, JSON.stringify(company), JSON.stringify(balances), JSON.stringify(work), JSON.stringify(accounts)]],
+        [clientId, row.started, JSON.stringify(company), JSON.stringify({ ...balances, ...largest(accounts, totals) }), JSON.stringify(work), JSON.stringify(accounts)]],
     ]);
   } catch (error) {
     logError(`sync ${clientId}`, error);

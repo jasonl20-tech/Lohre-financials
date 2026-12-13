@@ -1,48 +1,86 @@
-// The page of one client: everything the firm needs to know about it. The bookkeeping itself has its own pages
-// (accounting/), which the button in the header opens.
+// The page of one client: a coloured bar with its name and the sections, and below it the whole width for one section.
+// What stands in its books comes from QuickBooks; working on them has its own pages (accounting/).
 import { useEffect, useState } from 'react';
-import { Link, useParams } from 'react-router';
+import { Link, useParams, useSearchParams } from 'react-router';
 import { onSubmit, post, useAction, useApi } from '../shared/api.js';
-import { COUNTRIES, STAGES, joined } from '../shared/format.js';
-import { Card, ConfirmButton, EmailField, Empty, Field, Loaded, Notice, Page, Tabs } from '../shared/ui.jsx';
+import { Flag } from '../shared/Flag.jsx';
+import { COUNTRIES, STAGES, brief, joined } from '../shared/format.js';
+import { Avatar, Card, ConfirmButton, EmailField, Empty, Field, Icon, Loaded, Notice, Tabs } from '../shared/ui.jsx';
+import { Purchases, Reports, Sales, Transactions } from './ClientBooks.jsx';
 import Chat from './ClientChat.jsx';
 import History from './ClientHistory.jsx';
 import Invoices from './ClientInvoices.jsx';
-import Overview from './ClientOverview.jsx';
-import { ConnectResult } from './QuickBooks.jsx';
+import Overview, { Notes } from './ClientOverview.jsx';
+import { ConnectResult, ConnectionCard, useBooks } from './QuickBooks.jsx';
+import { Told } from './accounting/Accounting.jsx';
+import Details from './accounting/Details.jsx';
+import { Books } from './accounting/parts.jsx';
 import { CompanyForm, LinkPanel, People } from './parts.jsx';
-import { accountingAt } from './work.jsx';
+import { ToQuickBooks, accountingAt } from './work.jsx';
 
 const SECTIONS = {
-  overview: ['Overview', Overview], messages: ['Messages', Chat], invoices: ['Invoices', Invoices],
-  history: ['History', History], data: ['Client data', Data], access: ['Portal access', Access],
+  overview: ['Overview', Overview], transactions: ['Transactions', Transactions], sales: ['Sales', Sales], purchases: ['Purchases', Purchases], reports: ['Reports', Reports],
+  messages: ['Messages', Messages], history: ['History', History], invoices: ['Our invoices', Invoices], data: ['Client data', Data], access: ['Portal access', Access],
 };
+const FROM_BOOKS = ['transactions', 'sales', 'purchases', 'reports']; // sections that only a connected client has
 
 export default function Client() {
-  const { id, section = 'overview' } = useParams();
-  const query = useApi(`/clients/${id}`, { every: 60 });
-  const back = { to: '/clients', label: 'All clients' };
-  const View = (SECTIONS[section] || SECTIONS.overview)[1];
+  const { id } = useParams();
+  return <Loaded query={useApi(`/clients/${id}`, { every: 60 })} title="Client" back={{ to: '/clients', label: 'All clients' }}>{(client) => <Record key={id} client={client} />}</Loaded>;
+}
+
+function Record({ client }) {
+  const { id } = client;
+  const { section = 'overview' } = useParams();
+  const [search] = useSearchParams();
+  const [told, setTold] = useState(null); // what was done last: { text, undo }
+  const books = useBooks(id, client.archived_at);
+  const connection = books.data?.connection;
+  const sections = Object.entries(SECTIONS).filter(([key]) => client.quickbooks || !FROM_BOOKS.includes(key));
+  const [label, View] = sections.find(([key]) => key === section)?.[1] || SECTIONS.overview;
+  useEffect(() => { document.title = `${client.name}, ${label} · Lohre & Co.`; }, [client.name, label]);
+  const path = `/clients/${id}/accounting`;
+  const txn = search.get('txn');
+  const questions = useApi(path, { enabled: Boolean(txn && connection) }).data?.questions || [];
+  const bar = told && <Told key={told.text} {...told} close={() => setTold(null)} />;
   return (
-    <Loaded query={query} title="Client" back={back}>
-      {(client) => (
-        <Page title={client.name} back={back}
-          sub={joined(client.is_firm && 'Our own company', STAGES[client.stage], client.location, COUNTRIES[client.country], client.manager ? `Account manager ${client.manager}` : 'No account manager yet')}
-          actions={!client.archived_at && <Link className="btn btn-rose" to={accountingAt(id)}>Open accounting</Link>}>
-          {client.archived_at && <Notice>This client is archived. Nobody of this company can sign in.</Notice>}
-          <ConnectResult />
-          <Tabs items={Object.entries(SECTIONS).map(([key, [label]]) => ({
-            to: `/clients/${id}${key === 'overview' ? '' : `/${key}`}`, label, active: section === key, count: key === 'messages' ? client.unanswered : 0,
-          }))} />
-          <View key={id} client={client} />
-        </Page>
-      )}
-    </Loaded>
+    <>
+      <header className="client-head">
+        <div className="client-top">
+          <Link className="client-back" to="/clients" aria-label="All clients" title="All clients"><Icon name="back" /></Link>
+          {client.picture ? <img className="avatar avatar-picture" src={`/api/clients/${id}/picture?v=${client.picture}`} alt="" /> : <Avatar name={client.name} />}
+          <div className="client-name">
+            <h1>{client.name}</h1>
+            <p><Flag country={client.country} />{joined(client.location, COUNTRIES[client.country], STAGES[client.stage], client.is_firm && 'Our own company', client.manager ? `Account manager ${client.manager}` : 'No account manager yet')}</p>
+          </div>
+          <div className="client-actions">
+            {connection && <button className="client-sync" type="button" disabled={books.reading || connection.status !== 'connected'} onClick={books.readAll} title="Read everything again">{books.reading || !connection.synced_at ? 'Reading from QuickBooks…' : `Synced ${brief(connection.synced_at)}`}</button>}
+            <ToQuickBooks connection={connection} path="homepage" className="btn btn-line">QuickBooks</ToQuickBooks>
+            {!client.archived_at && <Link className="btn btn-ink" to={accountingAt(id)}>Open accounting</Link>}
+          </div>
+        </div>
+        <Tabs items={sections.map(([key, [name]]) => ({ to: `/clients/${id}${key === 'overview' ? '' : `/${key}`}`, label: name, active: name === label, count: key === 'messages' ? client.unanswered : 0 }))} />
+      </header>
+      <div className="client-body">
+        {client.archived_at && <Notice>This client is archived. Nobody of this company can sign in.</Notice>}
+        <ConnectResult />
+        {books.problem && <Notice>{books.problem}</Notice>}
+        <Books value={{ id, path, client, connection, questions, tell: (text, undo) => setTold({ text, undo }) }}>
+          <View client={client} books={books} />
+          {txn && connection ? <Details key={txn} txn={txn}>{bar}</Details> : bar}
+        </Books>
+      </div>
+    </>
   );
 }
 
+// ---------- Messages ----------
+function Messages({ client }) {
+  return <div className="grid grid-client"><Chat client={client} /><Notes client={client} /></div>;
+}
+
 // ---------- Client data ----------
-function Data({ client }) {
+function Data({ client, books }) {
   const save = useAction((fields) => post(`/clients/${client.id}`, fields), { done: 'The client data is saved.', onDone: () => window.scrollTo(0, 0) });
   useEffect(() => { if (save.error) window.scrollTo(0, 0); }, [save.error]);
   return (
@@ -50,6 +88,7 @@ function Data({ client }) {
       {save.note && <Notice kind="done">{save.note}</Notice>}
       {save.error && <Notice>{save.error}</Notice>}
       <CompanyForm company={client} onSave={save.run} busy={save.busy} />
+      <ConnectionCard client={client} books={books} />
     </>
   );
 }

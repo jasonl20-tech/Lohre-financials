@@ -1,42 +1,106 @@
-// The overview of one client: how its books stand, what we still have to do, what was said and what happened.
+// The overview of one client: its money as QuickBooks knows it, how its monthly books stand and what we still have to do.
 import { useState } from 'react';
 import { Link } from 'react-router';
 import { onSubmit, post, remove, useAction, useApi } from '../shared/api.js';
-import { BASES, MONTHS, SERVICES, TAX_NUMBERS, brief, dateText, dayText, joined, mailto, money, plural } from '../shared/format.js';
+import Chart from '../shared/Chart.jsx';
+import { BASES, MONTHS, SERVICES, TAX_NUMBERS, brief, dateText, dayText, exact, joined, mailto, money, plural } from '../shared/format.js';
 import { Card, ConfirmButton, Empty, Icon, Notice } from '../shared/ui.jsx';
-import Chat from './ClientChat.jsx';
-import { Events } from './ClientHistory.jsx';
-import { InvoicesCard } from './ClientInvoices.jsx';
-import { ConnectionCard, useBooks } from './QuickBooks.jsx';
+import { Figures } from './ClientBooks.jsx';
+import { ConnectionCard } from './QuickBooks.jsx';
+import { Txn } from './accounting/parts.jsx';
 import { Due, MonthStrip, booksText, todoOf } from './work.jsx';
 
-export default function Overview({ client }) {
-  const books = useBooks(client.id, client.archived_at);
-  const path = `/clients/${client.id}`;
+export default function Overview({ client, books }) {
+  const connection = books.data?.connection;
   return (
     <>
-      <Books client={client} />
-      <div className="grid grid-main">
+      {books.data && !connection && <div className="grid"><ConnectionCard client={client} books={books} /></div>}
+      {connection?.balances && <Money client={client} connection={connection} months={books.data.months} />}
+      <Monthly client={client} />
+      <div className="grid grid-client">
+        <Todos client={client} />
         <div className="stack">
-          <Todos client={client} />
-          <Chat client={client} className="" threadClass="thread-short" aside={<Link to={`${path}/messages`}>Whole conversation</Link>} />
-          <Latest client={client} />
-        </div>
-        <div className="stack">
-          {books.data && !books.data.connection && <ConnectionCard client={client} books={books} />}
-          <Facts client={client} />
-          <InvoicesCard client={client} />
-          <Access client={client} />
+          <Facts client={client} connection={connection} />
           <Notes client={client} />
-          {books.data?.connection && <ConnectionCard client={client} books={books} />}
         </div>
       </div>
     </>
   );
 }
 
-// ---------- The books ----------
-function Books({ client }) {
+// ---------- The money, as QuickBooks knows it ----------
+function Money({ client, connection, months }) {
+  const { balances, work, company } = connection;
+  const at = (section) => `/clients/${client.id}/${section}`;
+  const currency = company?.currency || client.country;
+  const total = (field) => months.slice(0, 12).reduce((sum, month) => sum + Number(month[field] || 0), 0);
+  const open = (list, name) => list && joined(plural(list.count, name), list.overdue > 0 && `${list.overdue} overdue`);
+  return (
+    <>
+      <Figures items={[
+        ['In the bank', exact(balances.bank, currency), plural(balances.accounts.filter((account) => account.kind === 'bank').length, 'account')],
+        ['On cards', exact(balances.cards, currency), 'Owed to the card companies'],
+        [<Link to={at('sales')}>Customers owe</Link>, exact(balances.receivables, currency), open(work?.invoices, 'open invoice')],
+        [<Link to={at('purchases')}>Owed to suppliers</Link>, exact(balances.payables, currency), open(work?.bills, 'open bill')],
+        ['Profit in twelve months', exact(total('net_income'), currency), `${money(total('revenue'), currency)} in, ${money(total('expenses'), currency)} out`],
+      ]} />
+      <div className="grid grid-client">
+        <section><h2 className="client-part">Twelve months</h2><Chart periods={months} country={currency} count={12} /></section>
+        <section><h2 className="client-part">Where the money goes</h2><Largest list={balances.costs} currency={currency} /></section>
+      </div>
+      <div className="grid grid-3">
+        <section>
+          <h2 className="client-part">Bank and cards</h2>
+          <ul className="persons">
+            {balances.accounts.map((account) => (
+              <li key={account.id}><span><strong>{account.name}</strong></span><span className="amount">{exact(account.kind === 'cards' ? -account.amount : account.amount, account.currency || currency)}</span><span className="row-meta">{account.kind === 'cards' ? 'Card' : 'Bank account'}</span></li>
+            ))}
+          </ul>
+          {!balances.accounts.length && <Empty>No bank account in QuickBooks yet.</Empty>}
+        </section>
+        <Waiting title="Invoices waiting for money" list={work?.invoices} entity="Invoice" to={at('sales')} today={client.today} currency={currency} />
+        <Waiting title="Bills to pay" list={work?.bills} entity="Bill" to={at('purchases')} today={client.today} currency={currency} />
+      </div>
+    </>
+  );
+}
+
+/** The largest accounts with a bar each. They are there from the next full reading on. */
+function Largest({ list, currency }) {
+  if (!list?.length) return <Empty>{list ? 'No costs in the last twelve months.' : 'This appears with the next reading from QuickBooks.'}</Empty>;
+  return (
+    <ul className="shares">
+      {list.slice(0, 6).map((account) => (
+        <li key={account.id}>
+          <span>{account.name.replaceAll(':', ': ')}</span><span className="amount">{exact(account.amount, currency)}</span>
+          <svg viewBox="0 0 100 6" preserveAspectRatio="none" aria-hidden="true"><rect width={(account.amount / list[0].amount) * 100} height="6" /></svg>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+function Waiting({ title, list, entity, to, today, currency }) {
+  return (
+    <section>
+      <h2 className="client-part">{title}{list?.count > 6 && <Link to={to}>All {list.count}</Link>}</h2>
+      {list?.items.length ? (
+        <ul className="persons">
+          {list.items.slice(0, 6).map((item) => (
+            <li key={item.id}>
+              <Txn item={{ ...item, entity }}><strong>{item.name || 'Without a name'}</strong></Txn>
+              <span className="amount">{exact(item.amount, item.currency || currency)}</span>
+              <span className={item.due && item.due < today ? 'late' : 'row-meta'}>{item.due ? `${item.due < today ? 'Overdue since' : 'Due'} ${dayText(item.due)}` : 'Open'}</span>
+            </li>
+          ))}
+        </ul>
+      ) : <Empty>Nothing is open.</Empty>}
+    </section>
+  );
+}
+
+// ---------- The months we keep ----------
+function Monthly({ client }) {
   const { books: { first, steps, overdue }, months, unsorted, asked, requests } = client;
   const facts = [
     first?.steps > 0 && `${first.steps} of ${steps} steps done`,
@@ -45,11 +109,12 @@ function Books({ client }) {
     ...requests.map(({ request }) => `Waiting for: ${request}`),
   ].filter(Boolean);
   return (
-    <section className="card card-books">
+    <section className="client-months">
       <div>
-        <h2 className={`books-state${overdue ? ' late' : ''}`}>{booksText(client)}</h2>
-        {facts.length > 0 && <p className="sub">{facts.join(' · ')}</p>}
-        {!months.length && <p className="sub">Monthly accounting is not among the agreed services, or the client is paused.</p>}
+        <h2 className="client-part">Monthly books</h2>
+        <p className={overdue ? 'late' : undefined}>{booksText(client)}</p>
+        {facts.length > 0 && <p className="row-meta">{facts.join(' · ')}</p>}
+        {!months.length && <p className="row-meta">Monthly accounting is not among the agreed services, or the client is paused.</p>}
       </div>
       {months.length > 0 && <MonthStrip client={client} today={client.today} count={12} />}
     </section>
@@ -113,20 +178,8 @@ function DoneTasks({ path, onUndo, busy }) {
   ) : <Empty>No finished task yet.</Empty>;
 }
 
-// ---------- What happened ----------
-function Latest({ client }) {
-  const { data } = useApi(`/clients/${client.id}/history`);
-  // Messages and notes have their own place on this page
-  const events = data?.events.filter((event) => event.kind !== 'message' && event.kind !== 'note') || [];
-  return (
-    <Card title="History" aside={<Link to={`/clients/${client.id}/history`}>Everything</Link>}>
-      {events.length ? <Events events={events.slice(0, 8)} /> : <Empty>{data ? 'Nothing has happened yet.' : 'Loading…'}</Empty>}
-    </Card>
-  );
-}
-
 // ---------- What we know ----------
-function Facts({ client }) {
+function Facts({ client, connection }) {
   const facts = [
     ['Email', client.email && <a href={mailto(client.email)}>{client.email}</a>],
     ['Phone', client.phone && <a href={`tel:${client.phone.replace(/[^\d+]/g, '')}`}>{client.phone}</a>],
@@ -141,6 +194,8 @@ function Facts({ client }) {
     ['Financial year', client.year_end && `Ends in ${MONTHS[client.year_end - 1]}`],
     ['Accounting method', BASES[client.basis]],
     [TAX_NUMBERS[client.country], client.tax_number],
+    ['Currency', connection?.company?.currency],
+    ['Closed in QuickBooks', connection?.company?.closed_through && `Up to ${dateText(connection.company.closed_through)}`],
   ].filter(([, value]) => value);
   return (
     <Card title="Client data" aside={<Link to={`/clients/${client.id}/data`}>Edit</Link>}>
@@ -150,24 +205,7 @@ function Facts({ client }) {
   );
 }
 
-function Access({ client }) {
-  return (
-    <Card title="Portal access" aside={<Link to={`/clients/${client.id}/access`}>Manage</Link>}>
-      {client.people.length ? (
-        <ul className="rows">
-          {client.people.map((person) => (
-            <li className="row row-small" key={person.id}>
-              <span className="row-main"><span>{person.name}</span><span className="row-meta">{person.email}</span></span>
-              <span className="row-side row-meta">{person.status !== 'active' ? 'Disabled' : person.last_login_at ? `Signed in ${dayText(person.last_login_at)}` : person.password_set_at ? 'Not signed in yet' : 'Invited'}</span>
-            </li>
-          ))}
-        </ul>
-      ) : <Empty>Nobody of this company can sign in yet.</Empty>}
-    </Card>
-  );
-}
-
-function Notes({ client }) {
+export function Notes({ client }) {
   const path = `/clients/${client.id}/notes`;
   const { data } = useApi(path);
   const add = useAction((fields) => post(path, fields), { onDone: (_, __, form) => form.reset() });

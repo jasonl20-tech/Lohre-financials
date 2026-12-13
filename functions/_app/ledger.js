@@ -90,8 +90,23 @@ export function monthsOf(report, months) {
 
 const byMonth = (read, name, { months, end }) => read(`reports/${name}`, { start_date: months[0], end_date: end, summarize_column_by: 'Month' });
 
-export const readMonths = async (read, today) => (await Promise.all(
-  reportRanges(today).map(async (half) => monthsOf(await byMonth(read, 'ProfitAndLoss', half), half.months)))).flat();
+/** The last twelve months, and from the same reports what came together on each income and cost account: { months, totals: { [account]: amount } }. */
+export async function readMonths(read, today) {
+  const halves = reportRanges(today);
+  const reports = await Promise.all(halves.map((half) => byMonth(read, 'ProfitAndLoss', half)));
+  const totals = {};
+  reports.forEach((report, index) => {
+    for (const [id, values] of Object.entries(valuesOf(report, halves[index].months))) totals[id] = round(values.reduce((sum, value) => sum + value, totals[id] || 0));
+  });
+  return { months: reports.flatMap((report, index) => monthsOf(report, halves[index].months)), totals };
+}
+
+/** The largest income and cost accounts of a year, from the totals of readMonths: { income: [{ id, name, amount }], costs: […] }. */
+export function largest(accounts, totals) {
+  const of = (types) => accounts.filter((account) => types.includes(account.type) && totals[account.id] > 0)
+    .map(({ id, name }) => ({ id, name, amount: totals[id] })).sort((a, b) => b.amount - a.amount).slice(0, 8);
+  return { income: of(['Income', 'Other Income']), costs: of(['Cost of Goods Sold', 'Expense', 'Other Expense']) };
+}
 
 /** The amount of every account in each month of a report with one column per month: { [account]: [amount, …] }. */
 function valuesOf(report, months) {
@@ -249,6 +264,43 @@ export async function readUnpaid(read, entity, today, kept = ASKED) {
       id: String(row.Id), number: text(row.DocNumber, 40), name: text((row.CustomerRef || row.VendorRef)?.name, 120),
       date: text(row.TxnDate, 10), due: text(row.DueDate, 10), amount: Number(row.Balance) || 0, currency: text(row.CurrencyRef?.value, 3),
     })),
+  };
+}
+
+// What a company sells and what it buys: the transactions of each side, and the people on it
+const SIDES = { sales: { entities: ['Invoice', 'SalesReceipt'], people: 'Customer' }, purchases: { entities: ['Bill', 'Purchase'], people: 'Vendor' } };
+
+/**
+ * One side of the trade since a day: { items, people, more }, the latest first. Invoices and bills that are still open
+ * are in it whatever their age. rate: turns an amount into the currency of the company. more: there are more than we ask for.
+ */
+export async function readTrade(read, accounts, side, from, to) {
+  const { entities, people } = SIDES[side];
+  // Paying off a card is kept as an expense too, but nothing was bought
+  const money = new Set(accounts.filter((account) => ['Bank', 'Credit Card'].includes(account.type)).map((account) => account.id));
+  const onlyMoves = (row) => { const booked = (row.Line || []).map((line) => line[line.DetailType]?.AccountRef?.value).filter(Boolean); return booked.length > 0 && booked.every((id) => money.has(id)); };
+  const [document] = entities;
+  const ask = async (entity, where) => (await read('query', { query: `select * from ${entity} where ${where} maxresults 1000` })).QueryResponse?.[entity] || [];
+  const [persons, open, ...lists] = await Promise.all([
+    ask(people, 'Active = true'), ask(document, "Balance > '0'"),
+    ...entities.map((entity) => ask(entity, `TxnDate >= '${from}' and TxnDate <= '${to}' orderby TxnDate desc`)),
+  ]);
+  const items = new Map();
+  [...lists, open].forEach((list, index) => {
+    const entity = entities[index] || document;
+    for (const row of list) {
+      if (entity === 'Purchase' && onlyMoves(row)) continue;
+      const person = row.CustomerRef || row.VendorRef || row.EntityRef;
+      const total = (Number(row.TotalAmt) || 0) * (row.Credit ? -1 : 1);
+      items.set(`${entity}/${row.Id}`, {
+        entity, id: String(row.Id), number: text(row.DocNumber, 40), person: person ? String(person.value) : null, name: text(person?.name, 120), memo: text(row.PrivateNote, 200),
+        date: text(row.TxnDate, 10), due: text(row.DueDate, 10), total, open: Number(row.Balance) || 0, rate: Number(row.ExchangeRate) || 1, currency: text(row.CurrencyRef?.value, 3),
+      });
+    }
+  });
+  return {
+    items: [...items.values()].sort((a, b) => String(b.date).localeCompare(String(a.date))), more: lists.some((list) => list.length === 1000),
+    people: persons.map((person) => ({ id: String(person.Id), name: text(person.DisplayName, 120), email: text(person.PrimaryEmailAddr?.Address, 254), phone: text(person.PrimaryPhone?.FreeFormNumber, 40) })),
   };
 }
 
