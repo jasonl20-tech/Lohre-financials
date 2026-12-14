@@ -14,7 +14,6 @@ const GREY = '#6b6672';
 const ROSE = '#c4907e';
 const ROSE_DEEP = '#8a5a4a';
 const ROSE_LIGHT = '#e6c3b5';
-const ROSE_TINT = '#f6ebe6';
 const SIZE = 9.75;
 const STEP = 14.75;
 const EDGE = 4.5; // how much rose shows below the dark area
@@ -161,12 +160,11 @@ export function letterPages(letter, head) {
     put([head.name, head.street, head.city].filter(Boolean).join(' · '), LEFT, 60.5 * MM, { size: 6, color: GREY });
     letter.recipient.split('\n').slice(0, 6).forEach((text, line) => put(text.trim(), LEFT, 67 * MM + line * 12.75, {}));
     const facts = [[say.contact, letter.signer?.split('\n')[0]], [say.email, head.email], [say.reference, letter.reference], [say.date, dayOf(letter.date, letter.language)]].filter(([, value]) => value);
-    const [from, to, top] = [117 * MM, RIGHT, 55 * MM];
-    const end = top + 19 + facts.length * 14.5;
-    if (facts.length) page.items.push({ shape: [[from, top], [to, top], [to, end - 14], [to - 14, end], [from, end]], color: ROSE_TINT }, { shape: [[from, top], [from + 2.5, top], [from + 2.5, end], [from, end]], color: ROSE });
+    // Beside the address, line by line
     facts.forEach(([name, value], line) => {
-      put(name, from + 14, top + 20 + line * 14.5, { size: 7.5, color: ROSE_DEEP });
-      put(value, from + 82, top + 20 + line * 14.5, { size: 8.25, bold: !line });
+      const at = 67 * MM + line * 12.75;
+      put(name, 125 * MM, at, { size: 7.5, color: ROSE_DEEP });
+      put(value, 125 * MM + 68, at, { size: 8.25, bold: !line });
     });
     y = 105 * MM;
     for (const words of wrap(letter.subject.replaceAll('**', ''), RIGHT - LEFT, 15, true)) {
