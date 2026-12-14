@@ -5,7 +5,7 @@ export const meta = {
   slug: '/client-portal/', nav: 'Client portal', group: 'company',
   card: 'Upload documents, download reports and write to your account manager with one login.',
   title: 'Client portal for documents and reports',
-  description: 'The Lohre & Co. client portal: upload documents, download your reports and write to your account manager with one login.',
+  description: 'The client portal for our clients{{inCountry}}: upload documents, download your reports and write to your account manager with one login.',
 };
 
 const FEATURES = [

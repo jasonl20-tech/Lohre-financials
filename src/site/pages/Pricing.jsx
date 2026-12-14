@@ -14,7 +14,7 @@ export const meta = {
   slug: '/pricing/', nav: 'Pricing', group: 'company', faq: FAQ,
   card: 'Pricing on request, with fair terms for startups.',
   title: 'Accounting and bookkeeping pricing{{in}}',
-  description: 'Pricing on request, with fair terms for startups. Our smallest package for QuickBooks Online accounting starts from {{price}} per month in {{currencyName}}.',
+  description: 'Pricing on request for businesses{{inCountry}}, with fair terms for startups. Our smallest QuickBooks Online package starts from {{price}} per month.',
 };
 
 const PLANS = [

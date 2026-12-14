@@ -7,6 +7,7 @@
 //   QBO_WEBHOOK_TOKEN                  the "Verifier Token" from "Webhooks" there; proves that a change notice is from Intuit
 //   APP_SECRET                         a long random text of our own, encrypts the stored tokens
 
+// The addresses from Intuit's discovery document, https://developer.api.intuit.com/.well-known/openid_configuration (read on 2026-12-14)
 const AUTHORIZE = 'https://appcenter.intuit.com/connect/oauth2';
 const TOKEN = 'https://oauth.platform.intuit.com/oauth2/v1/tokens/bearer';
 const REVOKE = 'https://developer.api.intuit.com/v2/oauth2/tokens/revoke';
@@ -34,6 +35,8 @@ export const approvalAddress = (app, redirect, state) => `${AUTHORIZE}?${new URL
   client_id: app.id, response_type: 'code', scope: 'com.intuit.quickbooks.accounting', redirect_uri: redirect, state,
 })}`;
 
+/** The number of a request at Intuit. Their support asks for it. */
+const traceOf = (response) => `intuit_tid ${response.headers.get('intuit_tid') || 'unknown'}`;
 const authorization = (app) => `Basic ${btoa(`${app.id}:${app.secret}`)}`;
 
 async function tokens(app, fields) {
@@ -45,7 +48,7 @@ async function tokens(app, fields) {
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok || !data.access_token || !data.refresh_token) {
-    throw new IntuitError(data.error === 'invalid_grant' ? 'reconnect' : 'failed', `token request: ${response.status} ${data.error || ''}`);
+    throw new IntuitError(data.error === 'invalid_grant' ? 'reconnect' : 'failed', `token request: ${response.status} ${data.error || ''}, ${traceOf(response)}`);
   }
   const until = (seconds) => new Date(Date.now() + (Number(seconds) || 0) * 1000).toISOString();
   return { access: data.access_token, accessUntil: until(data.expires_in), refresh: data.refresh_token, refreshUntil: until(data.x_refresh_token_expires_in) };
@@ -62,7 +65,7 @@ export async function revoke(app, token) {
     body: JSON.stringify({ token }),
     signal: AbortSignal.timeout(20_000),
   });
-  if (!response.ok) throw new IntuitError('failed', `revoke: ${response.status}`);
+  if (!response.ok) throw new IntuitError('failed', `revoke: ${response.status}, ${traceOf(response)}`);
 }
 
 // ---------- Reading and writing ----------
@@ -98,8 +101,7 @@ export function companyAt(environment, realmId, accessToken) {
     const fault = data.Fault?.Error?.[0];
     if (response.ok && !fault) return data;
     const code = response.status === 401 ? 'reconnect' : response.status === 429 ? 'busy' : FAULTS[fault?.code] || (body && data.Fault?.type === 'ValidationFault' ? 'refused' : 'failed');
-    // intuit_tid is the number Intuit's support asks for
-    const error = new IntuitError(code, `${path}: ${response.status} ${fault ? `${fault.code} ${fault.Message}` : ''}, intuit_tid ${response.headers.get('intuit_tid') || 'unknown'}`);
+    const error = new IntuitError(code, `${path}: ${response.status} ${fault ? `${fault.code} ${fault.Message}` : ''}, ${traceOf(response)}`);
     error.reason = fault?.Detail || fault?.Message;
     throw error;
   };

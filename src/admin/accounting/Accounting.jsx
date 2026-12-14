@@ -40,7 +40,7 @@ export default function Accounting() {
         {!data.connection ? (
           <Screen title="Accounting" heading="The books are not connected yet">
             <p>The accounting works with the books in QuickBooks.</p>
-            {books.data?.configured ? <ConnectButton client={id}>Connect QuickBooks</ConnectButton> : <Link className="btn btn-line" to="/quickbooks">Set up QuickBooks</Link>}
+            {books.data?.configured ? <ConnectButton client={id}>Connect to QuickBooks</ConnectButton> : <Link className="btn btn-line" to="/quickbooks">Set up QuickBooks</Link>}
           </Screen>
         ) : <View key={id} item={item} />}
         {search.get('txn') && data.connection ? <Details key={search.get('txn')} txn={search.get('txn')}>{bar}</Details> : bar}

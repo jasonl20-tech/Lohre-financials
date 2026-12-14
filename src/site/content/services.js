@@ -282,6 +282,7 @@ export default [
           },
         ],
       },
+      { type: 'rules', topic: 'invoices' },
       {
         type: 'faq', h2: 'Questions about receivables and payables.',
         items: [
@@ -357,6 +358,7 @@ export default [
           },
         ],
       },
+      { type: 'rules', topic: 'tax' },
       {
         type: 'faq', h2: R('Questions about VAT and sales tax records.', { us: 'Questions about sales tax records.', uk: 'Questions about VAT records.', uae: 'Questions about VAT records.' }),
         items: [
@@ -429,6 +431,7 @@ export default [
           },
         ],
       },
+      { type: 'rules', topic: 'yearEnd' },
       {
         type: 'faq', h2: 'Questions about the year-end close.',
         items: [
@@ -691,6 +694,7 @@ export default [
           },
         ],
       },
+      { type: 'rules', topic: 'setup' },
       {
         type: 'faq', h2: 'Questions about the setup.',
         items: [

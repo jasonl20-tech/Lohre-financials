@@ -2,6 +2,7 @@
 // pages in src/site/pages use them directly. The look of every block is in styles.css.
 // tone: 'section-paper' for a paper background, '' for white.
 import { A, Button, HeadSplit, Paragraphs, Photo, PhotoFrame, PortalShot, Section, Sheet, Text, Ticks, Title, useSite } from './parts.jsx';
+import { RULES } from './content/rules.js';
 import { EMAILS } from './structure.js';
 
 const CONSULT = ['Schedule a consultation', '/contact/'];
@@ -85,6 +86,13 @@ export const Prose = ({ tone, h2, faded, lead, cols, lang }) => (
   </Section>
 );
 
+/** What the law of this country asks of the books (content/rules.js). Nothing on the version without a country. */
+export function Rules({ topic, tone }) {
+  const { region } = useSite();
+  const found = RULES[topic][region.key];
+  return found ? <Prose tone={tone} {...found} /> : null;
+}
+
 /** One question that opens. The same questions also go to search engines, see faqOf in render.jsx. */
 export const Questions = ({ items, ...rest }) => items.map(([question, answer], index) => (
   <details key={index} {...rest}><summary><Text>{question}</Text></summary>{[].concat(answer).map((text, i) => <p key={i}><Text>{text}</Text></p>)}</details>
@@ -166,12 +174,13 @@ export const Cta = ({ tone = 'section-paper', lead = 'Tell us briefly about your
   </Section>
 );
 
-const BLOCKS = { hero: Hero, reasons: Reasons, figure: Figure, photo: PhotoText, steps: Steps, prose: Prose, faq: Faq, related: Related, cards: Cards, cta: Cta };
+const BLOCKS = { hero: Hero, reasons: Reasons, figure: Figure, photo: PhotoText, steps: Steps, prose: Prose, rules: Rules, faq: Faq, related: Related, cards: Cards, cta: Cta };
 
 /** The blocks of a page. White and paper sections take turns below the top of the page. */
 export function Blocks({ blocks = [] }) {
+  const { region } = useSite();
   let paper = true;
-  return blocks.map(({ type, ...props }, index) => {
+  return blocks.filter(({ type, topic }) => type !== 'rules' || RULES[topic][region.key]).map(({ type, ...props }, index) => {
     const Block = BLOCKS[type];
     if (!Block) throw new Error(`Unknown block: ${type}`);
     if (type === 'hero') return <Block key={index} {...props} />;

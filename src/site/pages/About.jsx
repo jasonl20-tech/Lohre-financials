@@ -5,7 +5,7 @@ export const meta = {
   slug: '/about/', nav: 'About', group: 'company',
   card: 'An accounting firm with a permanent team and a named account manager for every client.',
   title: 'About our accounting firm',
-  description: 'Lohre & Co. Financial Group is an accounting firm with a permanent team. Every client works with a named account manager, in English or German.',
+  description: 'Lohre & Co. is an accounting firm for businesses{{inCountry}} with a permanent team. Every client has a named account manager, in English or German.',
 };
 
 const PEOPLE = [

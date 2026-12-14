@@ -475,7 +475,7 @@ export default [
     nav: 'Sitemap',
     card: 'Every page of this website on one page.',
     title: 'Sitemap: all pages',
-    description: 'All pages of the Lohre & Co. Financial Group website on one page: services, industries, guides, glossary, pricing and contact.',
+    description: 'All pages of the Lohre & Co. website for businesses{{inCountry}} on one page: services, industries, guides, glossary, pricing and contact.',
     h1: 'Sitemap.', faded: 'Every page in one place.',
     lead: 'Services, industries, guides and everything about the firm.',
   },

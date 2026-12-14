@@ -76,7 +76,7 @@ export function ConnectionCard({ client, books }) {
     return (
       <Card title="QuickBooks">
         <p>Connect the QuickBooks Online company of {client.name}. Its details fill in here, and the accounting then works with its books.</p>
-        {configured ? !client.archived_at && <ConnectButton client={client.id}>Connect QuickBooks</ConnectButton> : <NotSetUp />}
+        {configured ? !client.archived_at && <ConnectButton client={client.id}>Connect to QuickBooks</ConnectButton> : <NotSetUp />}
       </Card>
     );
   }
@@ -91,7 +91,7 @@ export function ConnectionCard({ client, books }) {
           : <button className="btn btn-line" type="button" disabled={reading || !configured} onClick={readAll}>{reading ? 'Reading…' : 'Read everything again'}</button>}
         {!sample && (
           <ConfirmButton question={`Disconnect QuickBooks from ${client.name}? The copied figures are deleted here. The books in QuickBooks and the closed months stay as they are.`}
-            confirm="Disconnect" onConfirm={() => drop.run()}>Disconnect</ConfirmButton>
+            confirm="Disconnect" onConfirm={() => drop.run()}>Disconnect from QuickBooks</ConfirmButton>
         )}
       </div>}
     </Card>

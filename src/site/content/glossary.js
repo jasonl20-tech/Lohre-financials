@@ -9,7 +9,7 @@ export default [
     nav: 'Glossary',
     card: 'Accounting terms from A to Z, in plain words.',
     title: 'Accounting glossary: terms from A to Z',
-    description: 'Accounting and bookkeeping terms in plain words, from accounts payable to year-end close, with links to guides that go further.',
+    description: 'Accounting and bookkeeping terms in plain words for businesses{{inCountry}}, from accounts payable to year-end close, with links to our guides.',
     h1: 'Accounting glossary.', faded: 'Plain words from A to Z.',
     lead: 'The terms you meet in reports, in QuickBooks Online and in conversations with your accountant, each explained in a sentence or two.',
     terms: [

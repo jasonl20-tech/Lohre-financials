@@ -90,11 +90,11 @@ export function renderSite({ dist, files }) {
       if (description.length > 160) problems.push(`${path}: description has ${description.length} characters (160 at most)`);
       if (description.length < 110) problems.push(`${path}: description has only ${description.length} characters (110 at least)`);
       if ((html.match(/<h1[ >]/g) || []).length !== 1) problems.push(`${path}: needs exactly one h1`);
-      // Titles are unique everywhere. A description may repeat only on the same page of another country.
+      // Titles and descriptions are unique everywhere, also between the countries.
       if (titles.has(title)) problems.push(`${path}: same title as ${titles.get(title)}`);
       titles.set(title, path);
-      if (descriptions.has(description) && descriptions.get(description) !== page.slug) problems.push(`${path}: same description as ${descriptions.get(description)}`);
-      descriptions.set(description, page.slug);
+      if (descriptions.has(description)) problems.push(`${path}: same description as ${descriptions.get(description)}`);
+      descriptions.set(description, path);
       write(`${path.slice(1)}index.html`, html);
       count += 1;
     }

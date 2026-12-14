@@ -58,4 +58,4 @@ export const EMAILS = [
 ];
 
 // Shown as the date of the guides and in the data for search engines. Change it when the texts change.
-export const UPDATED = '2026-12-13';
+export const UPDATED = '2026-12-14';

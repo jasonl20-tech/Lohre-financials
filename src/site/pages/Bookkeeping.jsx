@@ -1,4 +1,4 @@
-import { Cta, Figure, Hero, Reasons, Related } from '../blocks.jsx';
+import { Cta, Figure, Hero, Reasons, Related, Rules } from '../blocks.jsx';
 import { T, sheet } from '../texts.js';
 
 export const meta = {
@@ -35,6 +35,7 @@ export default function Bookkeeping() {
       <Hero h1="Monthly bookkeeping in QuickBooks Online." photo="bookkeeping" lead="We record and categorise your transactions every month, reconcile your accounts and check the numbers before we close the month." />
       <Reasons h2="What we take care of." lead="The regular work that keeps your books complete and up to date." items={WORK} />
       <Figure tone="section-paper" h2="Every account" faded="matched to the bank." lead="We compare your books with the bank statement line by line. A month is closed only when the difference is zero." sheet={RECONCILIATION} />
+      <Rules topic="records" />
       <Related links={['/services/annual-evaluations/', '/services/setup-and-cleanup/', '/industries/']} />
       <Cta />
     </>

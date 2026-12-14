@@ -105,8 +105,8 @@ export default function ClientNew() {
             </Part>
           </Fragment>
         )}
-        <Part title="3. You connect it here" action={data?.configured && <ConnectButton inquiry={inquiryId}>Connect company</ConnectButton>}>
-          <p>Press “Connect company” and sign in with the same QuickBooks login. Intuit shows your companies: choose the one of the client and approve. You then land on the page of the new client.</p>
+        <Part title="3. You connect it here" action={data?.configured && <ConnectButton inquiry={inquiryId}>Connect to QuickBooks</ConnectButton>}>
+          <p>Press “Connect to QuickBooks” and sign in with the same QuickBooks login. Intuit shows your companies: choose the one of the client and approve. You then land on the page of the new client.</p>
         </Part>
         <Part title="After that">
           <p>On the page of the client, under “Client info”, enter the fee and give the client access to the portal. Then start with “Transactions” in the menu.</p>

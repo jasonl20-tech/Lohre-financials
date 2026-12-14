@@ -1,7 +1,7 @@
 // Written by scripts/build.mjs
 export const ASSETS = {
   "admin": {
-    "js": "/assets/app/admin-ochMvJSq.js",
+    "js": "/assets/app/admin-DWeOyxw3.js",
     "css": [
       "/assets/app/Upload-Bnjs1SOM.css",
       "/assets/app/admin-CmJNaPeT.css"
