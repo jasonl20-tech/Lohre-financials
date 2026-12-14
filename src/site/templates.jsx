@@ -173,7 +173,7 @@ export function Sitemap({ page }) {
     ['Ways to work with us', group('solution')],
     ['Industries', [...hub('/industries/'), ...group('industry')]],
     ['Guides', [...hub('/guides/'), ...group('guide')]],
-    ['More', [...group('resource'), { slug: '/legal-notice/', nav: 'Legal notice', fixed: true }, { slug: '/privacy/', nav: 'Privacy policy', fixed: true }]],
+    ['More', [...group('resource'), { slug: '/legal-notice/', nav: 'Legal notice', fixed: true }, { slug: '/privacy/', nav: 'Privacy policy', fixed: true }, { slug: '/terms/', nav: 'Terms of use', fixed: true }]],
   ];
   return (
     <>

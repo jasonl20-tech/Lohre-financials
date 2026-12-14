@@ -162,7 +162,7 @@ function Footer() {
             </ul>
           </FooterColumn>
           <FooterColumn title="Legal">
-            <ul><li><a href="/legal-notice/">Legal notice</a></li><li><a href="/privacy/">Privacy policy</a></li><li><NavLink to="/sitemap/" /></li></ul>
+            <ul><li><a href="/legal-notice/">Legal notice</a></li><li><a href="/privacy/">Privacy policy</a></li><li><a href="/terms/">Terms of use</a></li><li><NavLink to="/sitemap/" /></li></ul>
           </FooterColumn>
         </div>
         <div className="footer-bottom"><Copyright /><p>Accounting in QuickBooks Online {region.forBusinesses}.</p></div>
@@ -184,7 +184,7 @@ export const SlimFrame = ({ className, inner, legal, children }) => (
     <main id="main" className={className}><div className={`container${inner ? ` ${inner}` : ''}`}>{children}</div></main>
     {legal && (
       <footer className="site-footer"><div className="container">
-        <div className="footer-bottom"><Copyright /><p><a href="/legal-notice/">Legal notice</a> · <a href="/privacy/">Privacy policy</a></p></div>
+        <div className="footer-bottom"><Copyright /><p><a href="/legal-notice/">Legal notice</a> · <a href="/privacy/">Privacy policy</a> · <a href="/terms/">Terms of use</a></p></div>
         <FooterMark />
       </div></footer>
     )}
