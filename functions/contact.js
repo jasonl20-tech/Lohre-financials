@@ -23,6 +23,8 @@ const PER_DAY = 300; // inquiries the website takes in a day altogether; beyond 
 const BODY_LIMIT = 64 * 1024; // far more than the form can produce
 const EMAIL = /^[^\s@<>(),;:"\\[\]]+@[^\s@<>(),;:"\\[\]]+\.[^\s@<>(),;:"\\[\]]+$/;
 const FALLBACK = 'Please email us at inquire@lohregroup.com.';
+const FALLBACK_DE = 'Bitte schreiben Sie an inquire@lohregroup.com.';
+const FIELDS_DE = { name: 'Name', company: 'Firma', email: 'E-Mail', phone: 'Telefon', message: 'Nachricht' };
 
 export async function onRequestPost({ request, env }) {
   const wantsJson = (request.headers.get('Accept') || '').includes('application/json');
@@ -47,14 +49,17 @@ export async function onRequestPost({ request, env }) {
   // Hidden field: people never see it, bots fill it in. Answer as if it had worked.
   if (text(form, 'website')) return success(wantsJson, request);
 
+  // The German pages send lang=de along and get their answers in German
+  const say = (english, german) => (text(form, 'lang') === 'de' ? german : english);
+
   const data = {};
   for (const [field, max] of Object.entries(LIMITS)) {
     const value = text(form, field);
-    if (value.length > max) return fail(422, `The field "${field}" is too long (maximum ${max} characters).`);
+    if (value.length > max) return fail(422, say(`The field "${field}" is too long (maximum ${max} characters).`, `Das Feld „${FIELDS_DE[field]}“ ist zu lang (höchstens ${max} Zeichen).`));
     data[field] = field === 'message' ? value : value.replace(/\s+/g, ' ');
   }
-  if (!data.name) return fail(422, 'Please enter your name.');
-  if (!EMAIL.test(data.email)) return fail(422, 'Please enter a valid email address.');
+  if (!data.name) return fail(422, say('Please enter your name.', 'Bitte geben Sie Ihren Namen ein.'));
+  if (!EMAIL.test(data.email)) return fail(422, say('Please enter a valid email address.', 'Bitte geben Sie eine gültige E-Mail-Adresse ein.'));
   const countryKey = text(form, 'country');
   const country = COUNTRIES[countryKey] || 'Not given';
 
@@ -74,7 +79,7 @@ export async function onRequestPost({ request, env }) {
           RETURNING id`,
           [data.name, data.company || null, data.email, data.phone || null, COUNTRY_CODES[countryKey] || null, data.message || null, sender, PER_HOUR, PER_DAY]],
       ]);
-      if (!results[1].length) return fail(429, `Too many messages arrived in a short time. ${FALLBACK}`);
+      if (!results[1].length) return fail(429, say(`Too many messages arrived in a short time. ${FALLBACK}`, `In kurzer Zeit kamen zu viele Nachrichten an. ${FALLBACK_DE}`));
       stored = true;
     } catch (error) {
       console.error('contact: storing failed', error?.code || '');
@@ -118,7 +123,7 @@ export async function onRequestPost({ request, env }) {
 
   if (!stored && !mailed) {
     if (!env.DATABASE_URL && !mailReady) console.error('contact: neither the database nor email sending is set up');
-    return fail(mailReady ? 502 : 503, `Your message could not be sent. ${FALLBACK}`);
+    return fail(mailReady ? 502 : 503, say(`Your message could not be sent. ${FALLBACK}`, `Ihre Nachricht konnte nicht gesendet werden. ${FALLBACK_DE}`));
   }
   return success(wantsJson, request);
 }

@@ -24,10 +24,10 @@ export function Text({ children }) {
   return parts;
 }
 
-/** A link. Addresses that start with "/" stay inside the country version, unless it says everywhere. */
+/** A link. Addresses that start with "/" stay inside the country version, unless it says everywhere. The German pages exist once. */
 export function A({ to, everywhere = false, ...rest }) {
   const { region } = useSite();
-  return <a href={to.startsWith('/') && !everywhere ? `${region.path}${to}` : to} {...rest} />;
+  return <a href={to.startsWith('/') && !to.startsWith('/de/') && !everywhere ? `${region.path}${to}` : to} {...rest} />;
 }
 export const TextLink = (props) => <A className="text-link" {...props} />;
 export const Button = ({ kind = 'primary', className = '', ...rest }) => <A className={`btn btn-${kind}${className ? ` ${className}` : ''}`} {...rest} />;

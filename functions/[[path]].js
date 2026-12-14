@@ -12,6 +12,7 @@ import { createDb } from './_app/db.js';
 import * as documents from './_app/documents.js';
 import { hostsOf } from './_app/hosts.js';
 import { HttpError, UUID, json, moved, sentFromThisSite } from './_app/http.js';
+import * as letters from './_app/letters.js';
 import { overview } from './_app/overview.js';
 import * as portal from './_app/portal.js';
 import * as posting from './_app/posting.js';
@@ -95,6 +96,12 @@ const ROUTES = {
     ['GET', '/quickbooks/callback', quickbooks.callback, true],
     // Intuit's own servers call this one; a signature proves it
     ['POST', '/quickbooks/notices', quickbooks.notice, 'signed'],
+    ['GET', '/letters', letters.letters],
+    ['POST', '/letters', letters.letterSave],
+    ['POST', '/letters/letterhead', letters.letterheadSave],
+    ['GET', '/letters/:id', letters.letter],
+    ['POST', '/letters/:id', letters.letterSave],
+    ['DELETE', '/letters/:id', letters.letterDelete],
     ['GET', '/team', admin.team],
     ['POST', '/team', admin.teamAdd],
     ['POST', '/team/:uid/link', admin.teamLink],

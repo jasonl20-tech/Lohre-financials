@@ -145,6 +145,17 @@ body { font-feature-settings: normal; }
 .viewer-pages { display: grid; gap: 1.25rem; padding: 1.5rem; }
 .viewer .sheet-page { max-height: none; }
 
+/* Writing a letter: the fields on the left, the sheet as it will be printed on the right */
+.letter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr); }
+.letter > .form { align-content: start; padding: 1.75rem clamp(1.25rem, 3vw, 2.5rem) 3rem; background: #fff; }
+.letter-sheets { position: sticky; top: 0; height: 100vh; padding: 1.75rem clamp(1.25rem, 3vw, 2.5rem); background: #e3e1e7; overflow-y: auto; }
+.letter-sheets .sheet-page { width: min(100%, 46rem); max-height: none; margin: 0 auto 1.25rem; }
+.letter-actions { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+.letter-tools { display: flex; align-items: center; gap: 1.1rem; }
+.letter-tools .field-label { margin-right: auto; }
+textarea.letter-text { min-height: 20rem; }
+.letter .form-row textarea.input { min-height: 4.5rem; }
+
 @media (max-width: 1280px) { .client-body .grid { column-gap: 2.25rem; } }
 @media (max-width: 1100px) {
   .grid-client, .grid-3, .client-months { grid-template-columns: minmax(0, 1fr); }
@@ -164,6 +175,8 @@ body { font-feature-settings: normal; }
   .services-row { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
   .services-row strong { grid-column: 1 / -1; }
   .viewer-pages { padding: 0.5rem; }
+  .letter { grid-template-columns: minmax(0, 1fr); }
+  .letter-sheets { position: static; height: auto; }
   .keyline { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .keyline dd { font-size: 1.3rem; }
   .client-months .strip { grid-template-columns: repeat(6, minmax(0, 1fr)); row-gap: 0.5rem; }

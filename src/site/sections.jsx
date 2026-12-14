@@ -63,46 +63,68 @@ export const Figures = () => (
   </Section>
 );
 
-const FORM_COUNTRIES = { us: 'United States', uk: 'United Kingdom', dubai: 'Dubai (UAE)' };
+// What the form says, also after sending (browser/contact.js)
+const FORM = {
+  en: {
+    title: 'Tell us about your books.', lead: 'Send a short message and we will reply within one business day.',
+    name: 'Name', company: 'Company', email: 'Email', phone: 'Phone (optional)', country: 'Country', choose: 'Select country', message: 'Message', send: 'Send message',
+    countries: { us: 'United States', uk: 'United Kingdom', dubai: 'Dubai (UAE)' },
+    note: <>We use your details only to answer this message. Read our <a href="/privacy/">privacy policy</a>.</>,
+    direct: 'Direct contact', emails: [EMAILS[1], EMAILS[0], EMAILS[2]],
+    sending: 'Sending your message.', sent: 'Thank you. Your message has been sent, and we will reply within one business day.',
+    failed: 'Your message could not be sent. Please email us at inquire@lohregroup.com.',
+  },
+  de: {
+    title: 'Erzählen Sie uns von Ihrer Firma.', lead: 'Schreiben Sie uns kurz auf Deutsch oder Englisch. Wir antworten innerhalb eines Werktags.',
+    name: 'Name', company: 'Firma', email: 'E-Mail', phone: 'Telefon (optional)', country: 'Land', choose: 'Land auswählen', message: 'Nachricht', send: 'Nachricht senden',
+    countries: { us: 'USA', uk: 'Großbritannien', dubai: 'Dubai (VAE)' },
+    note: <>Wir nutzen Ihre Angaben nur, um Ihnen zu antworten. Mehr dazu in der <a href="/privacy/" hrefLang="en">Datenschutzerklärung (Englisch)</a>.</>,
+    direct: 'Direkt per E-Mail', emails: [['Anfragen', EMAILS[0][1], 'Neue Mandanten, Angebote und allgemeine Fragen.']],
+    sending: 'Ihre Nachricht wird gesendet.', sent: 'Danke. Ihre Nachricht ist angekommen. Wir antworten innerhalb eines Werktags.',
+    failed: 'Ihre Nachricht konnte nicht gesendet werden. Bitte schreiben Sie an inquire@lohregroup.com.',
+  },
+};
 const Field = ({ label, as: Tag = 'input', wide, ...input }) => <label className={`field${wide ? ' field-wide' : ''}`}><span>{label}</span><Tag {...input} /></label>;
 
 /** Contact form on the left, direct contact on the right. Sent by functions/contact.js; works without scripts, too. */
 export function Contact({ level: H = 'h2' }) {
   const { region } = useSite();
   const Sub = H === 'h1' ? 'h2' : 'h3';
+  const say = FORM[region.lang] || FORM.en;
   return (
     <Section tone="section-dark" id="contact-form">
       <div className="container">
-        <div className="head center"><H>Tell us about your books.</H><p className="lead">Send a short message and we will reply within one business day.</p></div>
+        <div className="head center"><H>{say.title}</H><p className="lead">{say.lead}</p></div>
         <div className="contact-layout">
-          <form className="contact-form" action="/contact" method="post">
-            <Field label="Name" type="text" name="name" maxLength={120} autoComplete="name" required />
-            <Field label="Company" type="text" name="company" maxLength={160} autoComplete="organization" />
-            <Field label="Email" type="email" name="email" maxLength={254} autoComplete="email" required />
-            <Field label="Phone (optional)" type="tel" name="phone" maxLength={40} autoComplete="tel" />
+          <form className="contact-form" action="/contact" method="post" data-sending={say.sending} data-sent={say.sent} data-failed={say.failed}>
+            {region.lang === 'de' && <input type="hidden" name="lang" value="de" />}
+            <Field label={say.name} type="text" name="name" maxLength={120} autoComplete="name" required />
+            <Field label={say.company} type="text" name="company" maxLength={160} autoComplete="organization" />
+            <Field label={say.email} type="email" name="email" maxLength={254} autoComplete="email" required />
+            <Field label={say.phone} type="tel" name="phone" maxLength={40} autoComplete="tel" />
             <div className="field">
-              <span className="field-label" id="form-country-label">Country</span>
+              <span className="field-label" id="form-country-label">{say.country}</span>
               <div className="dd" data-dd="">
                 <input type="hidden" name="country" value={region.formCountry} />
                 <button className="dd-toggle" type="button" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="form-country-label form-country-value">
-                  <span id="form-country-value">{FORM_COUNTRIES[region.formCountry] || 'Select country'}</span>
+                  <span id="form-country-value">{say.countries[region.formCountry] || say.choose}</span>
                   <svg className="dd-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
                 </button>
                 <ul className="dd-list" role="listbox" aria-labelledby="form-country-label" hidden>
-                  {Object.entries(FORM_COUNTRIES).map(([key, label]) => <li className="dd-option" role="option" tabIndex={-1} aria-selected={key === region.formCountry} data-value={key} key={key}>{label}</li>)}
+                  {Object.entries(say.countries).map(([key, label]) => <li className="dd-option" role="option" tabIndex={-1} aria-selected={key === region.formCountry} data-value={key} key={key}>{label}</li>)}
                 </ul>
               </div>
             </div>
-            <Field label="Message" as="textarea" wide name="message" rows={5} maxLength={5000} />
+            <Field label={say.message} as="textarea" wide name="message" rows={5} maxLength={5000} />
             <div className="field-trap" aria-hidden="true"><label>Website <input type="text" name="website" tabIndex={-1} autoComplete="off" /></label></div>
-            <button className="btn btn-accent" type="submit">Send message</button>
+            <button className="btn btn-accent" type="submit">{say.send}</button>
             <p className="form-status" role="status" />
-            <p className="form-note">We use your details only to answer this message. Read our <a href="/privacy/">privacy policy</a>.</p>
+            <p className="form-note">{say.note}</p>
           </form>
           <aside className="direct">
-            <Sub>Direct contact</Sub>
+            <Sub>{say.direct}</Sub>
             <ul className="email-list">
-              {[EMAILS[1], EMAILS[0], EMAILS[2]].map(([label, email, note]) => <li key={email}><span className="email-label">{label}</span><a href={`mailto:${email}`}>{email}</a><span className="email-note">{note}</span></li>)}
+              {say.emails.map(([label, email, note]) => <li key={email}><span className="email-label">{label}</span><a href={`mailto:${email}`}>{email}</a><span className="email-note">{note}</span></li>)}
             </ul>
           </aside>
         </div>

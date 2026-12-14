@@ -460,4 +460,34 @@ export const migrations = [
        )`,
     ],
   },
+  {
+    id: '016_letters',
+    statements: [
+      // Our letterhead, one for the whole firm: { name, owner, street, city, country, email, website, taxNumber, vatId, bank, iban, bic }
+      `CREATE TABLE portal.letterhead (
+         one boolean PRIMARY KEY DEFAULT true CHECK (one),
+         data jsonb NOT NULL,
+         updated_by uuid REFERENCES portal.users (id) ON DELETE SET NULL,
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      // Letters we write. letterhead: as it was when the letter was last saved, so an old letter never changes by itself.
+      `CREATE TABLE portal.letters (
+         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+         client_id uuid REFERENCES portal.clients (id) ON DELETE SET NULL,
+         language text NOT NULL CHECK (language IN ('de', 'en')),
+         recipient text NOT NULL,
+         date date NOT NULL,
+         reference text,
+         subject text NOT NULL,
+         body text NOT NULL,
+         closing text,
+         signer text,
+         letterhead jsonb NOT NULL,
+         created_by uuid REFERENCES portal.users (id) ON DELETE SET NULL,
+         created_at timestamptz NOT NULL DEFAULT now(),
+         updated_at timestamptz NOT NULL DEFAULT now()
+       )`,
+      'CREATE INDEX letters_date ON portal.letters (date DESC, created_at DESC)',
+    ],
+  },
 ];

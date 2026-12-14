@@ -97,13 +97,13 @@ export function Rules({ topic, tone }) {
 export const Questions = ({ items, ...rest }) => items.map(([question, answer], index) => (
   <details key={index} {...rest}><summary><Text>{question}</Text></summary>{[].concat(answer).map((text, i) => <p key={i}><Text>{text}</Text></p>)}</details>
 ));
-export const Faq = ({ tone, h2 = 'Questions and answers.', faded, lead = 'Can\'t find your answer? Write to us and we will reply personally.', items, id = 'faq' }) => (
+export const Faq = ({ tone, h2 = 'Questions and answers.', faded, lead = 'Can\'t find your answer? Write to us and we will reply personally.', button = ['Ask a question', '/contact/'], items, id = 'faq' }) => (
   <Section tone={tone} id={id}>
     <div className="container faq-grid">
       <div className="faq-side">
         <h2><Title faded={faded}>{h2}</Title></h2>
         <p className="lead"><Text>{lead}</Text></p>
-        <Button kind="outline" to="/contact/">Ask a question</Button>
+        <Button kind="outline" to={button[1]}>{button[0]}</Button>
       </div>
       <div className="faq-list"><Questions items={items} /></div>
     </div>

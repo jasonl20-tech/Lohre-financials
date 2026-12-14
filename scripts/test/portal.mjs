@@ -36,7 +36,7 @@ try {
   check('a wrong password is refused', (await admin('POST', '/login', { email: mail('staff'), password: 'wrong password' })).status === 401);
   check('a request from another site is refused', (await admin('POST', '/login', { email: mail('staff'), password }, { Origin: 'https://example.test' })).status === 403);
   check('sign-in works', (await admin('POST', '/login', { email: mail('staff'), password })).ok);
-  for (const path of ['/counts', '/overview', '/inquiries', '/clients', '/staff', '/team', '/account/devices']) check(`admin ${path}`, (await admin('GET', path)).status === 200);
+  for (const path of ['/counts', '/overview', '/inquiries', '/letters', '/clients', '/staff', '/team', '/account/devices']) check(`admin ${path}`, (await admin('GET', path)).status === 200);
 
   const people = [];
   for (const name of ['one', 'two']) {

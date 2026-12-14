@@ -8,7 +8,8 @@
     if (!header || !toggle) return;
     header.classList.toggle('nav-open', open);
     toggle.setAttribute('aria-expanded', String(open));
-    toggle.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+    const [close, show] = document.documentElement.lang === 'de' ? ['Menü schließen', 'Menü öffnen'] : ['Close menu', 'Open menu'];
+    toggle.setAttribute('aria-label', open ? close : show);
   };
 
   // Menus with a panel are <details> elements: they open without JavaScript too.

@@ -1,6 +1,8 @@
 // Writes the finished website: every page for every country version, sitemap.xml and llms.txt.
 // scripts/build.mjs runs this after Vite has bundled it for Node.
 //
+// The three German pages (content/german.js) exist once, under /de/.
+//
 // The build stops with a message if a title or description is too long, if two pages share a title,
 // if a link in the menu points nowhere, or if British spelling is left on a US page.
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
@@ -8,12 +10,14 @@ import { dirname, join } from 'node:path';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { Blocks } from './blocks.jsx';
 import content from './content/index.js';
-import { Frame, Html, Meta, SlimFrame } from './Document.jsx';
+import german from './content/german.js';
+import { Frame, GermanFrame, Html, Meta, SlimFrame } from './Document.jsx';
 import fixed from './fixed/index.js';
 import ownPages from './pages/index.js';
 import { Site } from './parts.jsx';
 import { SITE, americanSpelling, britishLeft, regions } from './regions.js';
 import { alternates, descriptionOf, structuredData, titleOf } from './seo.js';
+import { Contact } from './sections.jsx';
 import { FOOTER, MENU, UPDATED } from './structure.js';
 import { Article, FaqPage, Glossary, Hub, Sitemap } from './templates.jsx';
 import { plain, textFor } from './texts.js';
@@ -100,6 +104,31 @@ export function renderSite({ dist, files }) {
     }
   }
 
+  // The German pages: each exists once and belongs to one country
+  const germanSite = { pages: site.pages, get: (slug, soft) => german.find((page) => page.slug === slug) || site.get(slug, soft) };
+  for (const page of german) {
+    const { region, slug, title, description } = page;
+    const text = textFor(region);
+    const url = `${SITE}${slug}`;
+    const data = structuredData({ region, page, site: germanSite, text, url, title, description, image: `${SITE}/assets/og.jpg` });
+    const html = document(
+      <Site value={{ region, site: germanSite, page, text }}>
+        <Html lang="de" title={title} description={description} files={files} head={<Meta title={title} description={description} url={url} data={data} />}>
+          <GermanFrame><Blocks blocks={page.blocks} /><Contact /></GermanFrame>
+        </Html>
+      </Site>,
+    );
+    if (title.length > 60) problems.push(`${slug}: title has ${title.length} characters (60 at most)`);
+    if (description.length < 110 || description.length > 160) problems.push(`${slug}: description has ${description.length} characters (110 to 160)`);
+    if (titles.has(title) || descriptions.has(description)) problems.push(`${slug}: title or description is used twice`);
+    if ((html.match(/<h1[ >]/g) || []).length !== 1) problems.push(`${slug}: needs exactly one h1`);
+    titles.set(title, slug);
+    descriptions.set(description, slug);
+    // A figure and its unit stay on one line
+    write(`${slug.slice(1)}index.html`, html.replace(/(\d) (?=(?:AED|[$£%])(?![\w]))/g, '$1\u00a0'));
+    count += 1;
+  }
+
   for (const page of fixed) {
     write(page.path, document(
       <Html title={page.title} description={page.description} files={files} scripts={Boolean(page.scripts)} head={page.noindex && <meta name="robots" content="noindex" />}>
@@ -117,6 +146,7 @@ ${alternates(page.slug).map((link) => `    <xhtml:link rel="alternate" hreflang=
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
 ${urls.join('\n')}
+${german.map(({ slug }) => `  <url>\n    <loc>${SITE}${slug}</loc>\n    <lastmod>${UPDATED}</lastmod>\n  </url>`).join('\n')}
 </urlset>
 `);
   write('llms.txt', summary(site));
@@ -141,6 +171,9 @@ ${list('service')}
 
 ## Ways to work with us
 ${list('solution')}
+
+## Pages in German
+${german.map(({ slug, nav, description }) => `- [${nav}](${SITE}${slug}): ${description}`).join('\n')}
 
 ## Industries
 ${list('industry')}

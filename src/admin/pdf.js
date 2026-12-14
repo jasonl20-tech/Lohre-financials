@@ -1,5 +1,5 @@
-// A report of QuickBooks on paper. layout() places its words and lines on pages; the preview on the screen draws those
-// pages, and pdfOf() writes the same pages as a PDF file. No figure is changed on the way.
+// What we put on paper. layout() places the words and lines of a QuickBooks report on pages, letter.js those of a letter;
+// the preview on the screen draws those pages, and pdfOf() writes the same pages as a PDF file. No figure is changed on the way.
 import { figure } from '../shared/format.js';
 
 // ---------- How wide Helvetica is, in thousandths of the size, from the space to the tilde ----------
@@ -8,8 +8,11 @@ const WIDTHS = {
   bold: '278 333 474 556 556 889 722 238 333 333 389 584 278 333 278 278 556 556 556 556 556 556 556 556 556 556 333 333 584 584 584 611 975 722 722 722 722 667 611 778 722 278 556 722 611 833 722 778 667 778 722 667 611 722 667 944 667 667 611 333 278 333 584 556 333 556 611 556 611 556 333 611 611 278 278 556 278 889 611 611 611 611 389 556 333 611 556 778 556 556 500 389 280 389 584',
 };
 for (const key of Object.keys(WIDTHS)) WIDTHS[key] = WIDTHS[key].split(' ').map(Number);
-// Signs beyond Latin 1 that the fonts of a PDF know: [code, width]
-const EXTRA = { '€': [128, 556], '…': [133, 1000], '‘': [145, 222], '’': [146, 222], '“': [147, 333], '”': [148, 333], '•': [149, 350], '–': [150, 556], '—': [151, 1000], '™': [153, 1000] };
+// Signs outside the plain alphabet that the fonts of a PDF know: [code, width, width in bold]
+const EXTRA = {
+  '€': [128, 556, 556], '‚': [130, 222, 278], '„': [132, 333, 500], '…': [133, 1000, 1000], '‘': [145, 222, 278], '’': [146, 222, 278], '“': [147, 333, 500], '”': [148, 333, 500], '•': [149, 350, 350], '–': [150, 556, 556], '—': [151, 1000, 1000], '™': [153, 1000, 1000],
+  '\u00a0': [160, 278, 278], '§': [167, 556, 556], '«': [171, 556, 556], '°': [176, 400, 400], '·': [183, 278, 278], '»': [187, 556, 556], 'ß': [223, 611, 611],
+};
 /** Whether the fonts of a PDF have every sign of a text. Arabic, for one, is missing and is drawn as a picture. */
 const isKnown = (text) => [...text].every((sign) => EXTRA[sign] || (sign >= ' ' && sign <= '~') || (sign >= ' ' && sign <= 'ÿ'));
 
@@ -22,7 +25,7 @@ function pen(size, bold) {
 export function widthOf(text, size, bold) {
   if (!isKnown(text)) return pen(size, bold).measureText(text).width;
   const widths = WIDTHS[bold ? 'bold' : 'normal'];
-  return [...text].reduce((sum, sign) => sum + (EXTRA[sign]?.[1] ?? widths[sign.normalize('NFD').charCodeAt(0) - 32] ?? 556), 0) * size / 1000;
+  return [...text].reduce((sum, sign) => sum + (EXTRA[sign]?.[bold ? 2 : 1] ?? widths[sign.normalize('NFD').charCodeAt(0) - 32] ?? 556), 0) * size / 1000;
 }
 
 /** Breaks a text into lines of a width. */

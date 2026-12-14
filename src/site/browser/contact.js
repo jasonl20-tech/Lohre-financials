@@ -5,7 +5,8 @@
   const button = form?.querySelector('button[type="submit"]');
   if (!form || !status || !button) return;
 
-  const FAILED = 'Your message could not be sent. Please email us at inquire@lohregroup.com.';
+  // The words are in the form itself, because there is a German one, too
+  const { sending, sent, failed } = form.dataset;
 
   const show = (message, isError) => {
     status.textContent = message;
@@ -16,7 +17,7 @@
     e.preventDefault();
     if (button.disabled) return;
     button.disabled = true;
-    show('Sending your message.', false);
+    show(sending, false);
     try {
       const res = await fetch(form.action, {
         method: 'POST',
@@ -26,12 +27,12 @@
       const result = await res.json().catch(() => null);
       if (res.ok && result?.ok) {
         form.querySelectorAll('input:not([type="hidden"]), textarea').forEach((el) => { el.value = ''; });
-        show('Thank you. Your message has been sent, and we will reply within one business day.', false);
+        show(sent, false);
       } else {
-        show(result?.error || FAILED, true);
+        show(result?.error || failed, true);
       }
     } catch {
-      show(FAILED, true);
+      show(failed, true);
     } finally {
       button.disabled = false;
     }

@@ -1,10 +1,10 @@
 // Written by scripts/build.mjs
 export const ASSETS = {
   "admin": {
-    "js": "/assets/app/admin-DWeOyxw3.js",
+    "js": "/assets/app/admin-BTNIeoU-.js",
     "css": [
       "/assets/app/Upload-Bnjs1SOM.css",
-      "/assets/app/admin-CmJNaPeT.css"
+      "/assets/app/admin-DrnW4OCw.css"
     ],
     "preload": [
       "/assets/app/Upload-DitCTFpW.js"

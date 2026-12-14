@@ -23,6 +23,8 @@
     "/team/*",
     "/account",
     "/account/*",
+    "/letters",
+    "/letters/*",
     "/quickbooks",
     "/quickbooks/*"
   ],

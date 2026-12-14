@@ -1,5 +1,6 @@
 // The whole page around the content: <head>, the header with its menus and the large footer.
 // What the menus and the footer list is defined in structure.js.
+import german from './content/german.js';
 import { A, Button, Text, useSite } from './parts.jsx';
 import { SITE, regions } from './regions.js';
 import { alternates, trailOf } from './seo.js';
@@ -56,7 +57,7 @@ export function Meta({ title, description, url, image, data }) {
     <>
       <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
       <link rel="canonical" href={url} />
-      {alternates(page.slug).map(({ code, href }) => <link rel="alternate" hrefLang={code} href={href} key={code} />)}
+      {(region.lang === 'de' ? [] : alternates(page.slug)).map(({ code, href }) => <link rel="alternate" hrefLang={code} href={href} key={code} />)}
       {Object.entries(og).map(([name, value]) => <meta property={`og:${name}`} content={value} key={name} />)}
       {Object.entries(twitter).map(([name, value]) => <meta name={`twitter:${name}`} content={value} key={name} />)}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: data }} />
@@ -159,6 +160,7 @@ function Footer() {
           <FooterColumn title="Countries">
             <ul className="footer-countries">
               {countries.map((item) => <li key={item.key}><a href={`${item.path}${page.slug}`} hrefLang={item.lang} aria-current={item === region ? 'true' : undefined}><Flag region={item} />{item.label}</a></li>)}
+              {german.map(({ slug, nav }) => <li key={slug}><a href={slug} hrefLang="de" lang="de">{nav}</a></li>)}
             </ul>
           </FooterColumn>
           <FooterColumn title="Legal">
@@ -175,6 +177,52 @@ function Footer() {
 const Skip = () => <a className="skip-link" href="#main">Skip to content</a>;
 
 export const Frame = ({ children }) => <><Skip /><Header /><main id="main">{children}</main><Footer /></>;
+
+/** The frame of the German pages: the same header and footer, with the few links that exist in German. */
+export function GermanFrame({ children }) {
+  const { page } = useSite();
+  const links = german.map(({ slug, label, nav }) => ({ slug, label, nav, current: slug === page.slug ? 'page' : undefined }));
+  return (
+    <>
+      <a className="skip-link" href="#main">Zum Inhalt</a>
+      <header className="site-header">
+        <div className="container header-inner">
+          <Logo href={page.english} />
+          <button className="nav-toggle" type="button" aria-expanded="false" aria-controls="site-nav" aria-label="Menü öffnen">
+            <svg className="icon icon-open" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+            <svg className="icon icon-close" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+          </button>
+          <nav className="nav" id="site-nav" aria-label="Hauptmenü">
+            <ul className="nav-links">
+              {links.map(({ slug, label, current }) => <li key={slug}><a className={`nav-top${current ? ' is-current' : ''}`} href={slug} aria-current={current}>{label}</a></li>)}
+              <li><a className="nav-top" href={page.english} hrefLang="en" lang="en">English</a></li>
+            </ul>
+            <div className="nav-actions">
+              <Button kind="accent" className="btn-sm" to="#contact-form">Kontakt</Button>
+              <Button kind="rose-outline" className="btn-sm" to="/login/" everywhere>Login</Button>
+            </div>
+          </nav>
+        </div>
+      </header>
+      <main id="main">{children}</main>
+      <footer className="site-footer">
+        <div className="container">
+          <div className="footer-top">
+            <div className="footer-brand"><Logo href={page.english} lazy /><p className="footer-about">Laufende Buchhaltung in QuickBooks Online für Firmen in den USA, in Großbritannien und in den Vereinigten Arabischen Emiraten. Auf Deutsch und Englisch.</p></div>
+            <ul className="footer-emails"><li><span className="footer-email-label">Anfragen</span><a href={`mailto:${EMAILS[0][1]}`}>{EMAILS[0][1]}</a><span className="footer-email-note">Neue Mandanten, Angebote und allgemeine Fragen.</span></li></ul>
+          </div>
+          <div className="footer-menus">
+            <FooterColumn title="Auf Deutsch"><ul>{links.map(({ slug, nav, current }) => <li key={slug}><a href={slug} aria-current={current}>{nav}</a></li>)}</ul></FooterColumn>
+            <FooterColumn title="Auf Englisch"><ul>{[['Leistungen', 'services/'], ['Preise', 'pricing/'], ['Ablauf', 'how-it-works/'], ['Über uns', 'about/']].map(([name, path]) => <li key={path}><a href={`${page.english}${path}`} hrefLang="en">{name}</a></li>)}</ul></FooterColumn>
+            <FooterColumn title="Rechtliches"><ul><li><a href="/legal-notice/" hrefLang="en">Impressum</a></li><li><a href="/privacy/" hrefLang="en">Datenschutz</a></li><li><a href="/terms/" hrefLang="en">Nutzungsbedingungen</a></li></ul></FooterColumn>
+          </div>
+          <div className="footer-bottom"><Copyright /><p>Keine Steuerberatung und keine Hilfe in deutschen Steuersachen.</p></div>
+          <FooterMark />
+        </div>
+      </footer>
+    </>
+  );
+}
 
 /** The slim frame of the pages that exist once for all countries. */
 export const SlimFrame = ({ className, inner, legal, children }) => (

@@ -286,6 +286,7 @@ export default [
             p: [
               'Wir führen die Buchhaltung für Unternehmen in den USA, in den Vereinigten Arabischen Emiraten und in Großbritannien, und zwar in QuickBooks Online. Mit uns sprechen Sie Deutsch oder Englisch.',
               'Für Unternehmen mit Sitz in Deutschland arbeiten wir nicht. Steuererklärungen und Steuerberatung bleiben bei Ihrem Steuerberater vor Ort.',
+              'Mehr auf Deutsch, mit den Regeln des Landes: [Dubai](/de/buchhaltung-dubai/), [USA](/de/buchhaltung-usa/) und [Großbritannien](/de/buchhaltung-grossbritannien/).',
             ],
           },
           {
