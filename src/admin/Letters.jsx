@@ -1,5 +1,5 @@
 // Letters on our letterhead: the list, writing one with the sheet beside it, and the letterhead itself.
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { onSubmit, post, remove, useAction, useApi } from '../shared/api.js';
 import { dateText } from '../shared/format.js';
@@ -8,19 +8,27 @@ import { ConfirmButton, Empty, Field, Icon, Loaded, Notice, Page, Select, TextAr
 import { Sheet } from './Paper.jsx';
 import { WORDS, letterPages } from './letter.js';
 import { Bar } from './parts.jsx';
-import { pdfOf, saveFile } from './pdf.js';
+import { letterFont, pdfOf, saveFile } from './pdf.js';
 
 const LANGUAGES = [['de', 'German'], ['en', 'English']];
 const BACK = { to: '/letters', label: 'All letters' };
 const EMPTY = { recipient: '', subject: '', body: '' };
 const isReady = (head) => Boolean(head.owner && head.street && head.city);
 
+/** The pages of a letter for the screen, as soon as their font is there. */
+function usePages(letter, head) {
+  const [isLoaded, setLoaded] = useState(false);
+  useEffect(() => { letterFont().then(() => setLoaded(true), () => setLoaded(true)); }, []);
+  return useMemo(() => (isLoaded ? letterPages(letter, head) : []), [isLoaded, letter, head]);
+}
+const BLANK = { ...EMPTY, language: 'de' };
+
 /** Makes the PDF and hands it over. problem says when that did not work. */
 function useDownload() {
   const [problem, setProblem] = useState('');
   const download = async (letter, head, name) => {
     setProblem('');
-    try { saveFile(await pdfOf(letterPages(letter, head), name), `${name}.pdf`); } catch { setProblem('The PDF could not be made. Please try again.'); }
+    try { await letterFont(); saveFile(await pdfOf(letterPages(letter, head), name), `${name}.pdf`); } catch { setProblem('The PDF could not be made. Please try again.'); }
   };
   return [download, problem];
 }
@@ -42,7 +50,7 @@ export function Letters() {
               <input className="crm-search" type="search" placeholder="Search letters" aria-label="Search letters" value={text} onChange={(event) => setText(event.target.value)} />
               <div className="crm-actions">
                 {user.isOwner && <Link className="btn btn-line" to="/letters/letterhead">Letterhead</Link>}
-                <button className="btn btn-line" type="button" onClick={() => download({ ...EMPTY, language: 'de' }, letterhead, 'Letterhead')}><Icon name="download" />Empty sheet</button>
+                <button className="btn btn-line" type="button" onClick={() => download(BLANK, letterhead, 'Letterhead')}><Icon name="download" />Empty sheet</button>
                 <Link className="btn btn-rose" to="/letters/new"><Icon name="plus" />New letter</Link>
               </div>
             </div>
@@ -96,7 +104,7 @@ function Editor({ id, saved, today, letterhead, letters, clients }) {
   const [isChanged, setChanged] = useState(!id);
   // A saved letter keeps the letterhead it was written on until it is changed
   const head = isChanged || !saved ? letterhead : saved.letterhead;
-  const pages = useMemo(() => letterPages(letter, head), [letter, head]);
+  const pages = usePages(letter, head);
   const area = useRef(null);
   const [download, problem] = useDownload();
   const set = (fields) => { setLetter((now) => ({ ...now, ...fields })); setChanged(true); };
@@ -187,7 +195,7 @@ function LetterheadForm({ saved }) {
   const { user } = useSession();
   const [head, setHead] = useState(saved);
   const save = useAction((fields) => post('/letters/letterhead', fields), { refresh: ['/letters'], done: 'The letterhead is saved. New letters use it from now on.' });
-  const pages = useMemo(() => letterPages({ ...EMPTY, language: 'de' }, head), [head]);
+  const pages = usePages(BLANK, head);
   const field = (name, label, more) => <Field label={label} name={name} value={head[name] || ''} readOnly={!user.isOwner} onChange={(event) => setHead({ ...head, [name]: event.target.value })} {...more} />;
   return (
     <Page title="Letterhead" bare>

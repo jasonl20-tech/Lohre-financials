@@ -28,6 +28,30 @@ export function widthOf(text, size, bold) {
   return [...text].reduce((sum, sign) => sum + (EXTRA[sign]?.[bold ? 2 : 1] ?? widths[sign.normalize('NFD').charCodeAt(0) - 32] ?? 556), 0) * size / 1000;
 }
 
+// ---------- The font of our letters: Inter, made for the PDF by scripts/fonts/letter.py ----------
+const LETTER = [
+  { file: '/assets/fonts/letter-400.ttf', name: 'LOHREA+Inter-Regular', weight: 400, box: '-195 -234 1223 997' },
+  { file: '/assets/fonts/letter-600.ttf', name: 'LOHREB+Inter-SemiBold', weight: 600, box: '-195 -234 1273 995' },
+];
+// The signs a PDF can write with this font, by their code
+const CODES = Array.from({ length: 224 }, (_, index) => index + 32).filter((code) => ![127, 129, 141, 143, 144, 157].includes(code));
+const CODE_OF = new Map(CODES.map((code) => [new TextDecoder('windows-1252').decode(Uint8Array.of(code)), code]));
+
+/** Loads the font; nothing can be measured before. */
+export const letterFont = () => Promise.all(LETTER.map(({ weight }) => document.fonts.load(`${weight} 20px Letter`)));
+
+const measured = new Map();
+/** How wide a text is in the font of our letters, with the space between its signs as the font wants it. */
+export function measure(text, size, bold) {
+  const key = `${bold ? 'b' : 'r'}${text}`;
+  if (!measured.has(key)) {
+    board ||= document.createElement('canvas').getContext('2d');
+    board.font = `${bold ? 600 : 400} 1000px Letter, Helvetica, Arial, sans-serif`;
+    measured.set(key, board.measureText(text).width);
+  }
+  return measured.get(key) * size / 1000;
+}
+
 /** Breaks a text into lines of a width. */
 function wrap(text, width, size, bold) {
   const lines = [];
@@ -49,7 +73,9 @@ const shown = (value) => (/^-?[\d,]*\.?\d+$/.test(value) ? figure(value.replace(
 
 /**
  * The pages of a report: [{ width, height, items }], an item being { text, x, y, size, bold, end, color },
- * { line: [x1, y1, x2, y2], weight, color } or { logo: [x, y, width, height] }. y counts from the top.
+ * { line: [x1, y1, x2, y2], weight, color } or { logo: [x, y, width, height] }. y counts from the top. The pages of a letter
+ * have a font of their own (font: 'letter') and two more items: { shape: [[x, y], …], color }, an area, and
+ * { path, x, y, scale, color, clip }, a drawing in the way of an SVG, cut off by the area clip.
  */
 export function layout({ report, title, company, period, country, made }) {
   const rows = report.rows.map((row) => ({ ...row, cells: row.cells.map((cell, index) => (index ? shown(cell) : cell)) }));
@@ -126,6 +152,38 @@ const num = (value) => String(Math.round(value * 100) / 100);
 const rgb = (hex) => [1, 3, 5].map((at) => num(parseInt(hex.slice(at, at + 2), 16) / 255)).join(' ');
 const bytesOf = (text) => [...text].map((sign) => String.fromCharCode(EXTRA[sign]?.[0] ?? sign.charCodeAt(0))).join('').replace(/[\\()]/g, '\\$&');
 
+/** An SVG path of the commands M, c, l and z in the commands of a PDF. */
+const pathOf = (path) => {
+  let [x, y] = [0, 0];
+  return [...path.matchAll(/([Mclz])([^Mclz]*)/g)].map(([, command, rest]) => {
+    if (command === 'z') return 'h';
+    const values = (rest.match(/-?\d*\.?\d+/g) || []).map(Number);
+    if (command === 'M') { [x, y] = values; return `${num(x)} ${num(y)} m`; }
+    const size = command === 'c' ? 6 : 2;
+    const parts = [];
+    for (let at = 0; at < values.length; at += size) {
+      const points = values.slice(at, at + size).map((value, index) => value + (index % 2 ? y : x));
+      [x, y] = points.slice(-2);
+      parts.push(`${points.map(num).join(' ')} ${size === 6 ? 'c' : 'l'}`);
+    }
+    return parts.join(' ');
+  }).join(' ');
+};
+
+/** A text in the font of our letters, with the spacing between its signs. */
+function letterText(text, bold) {
+  const signs = [...text];
+  return `[${signs.map((sign, index) => {
+    const next = signs[index + 1];
+    const apart = next ? Math.round(measure(sign, 1000, bold) + measure(next, 1000, bold) - measure(sign + next, 1000, bold)) : 0;
+    return `<${CODE_OF.get(sign).toString(16)}>${apart ? ` ${apart} ` : ''}`;
+  }).join('').replace(/><(?=[0-9a-f])/g, '')}] TJ`;
+}
+
+const textOf = (buffer) => { const bytes = new Uint8Array(buffer); let text = ''; for (let at = 0; at < bytes.length; at += 8192) text += String.fromCharCode(...bytes.subarray(at, at + 8192)); return text; };
+/** Makes the data of a file smaller, the way a PDF can read it. */
+const packed = async (data) => textOf(await new Response(new Blob([Uint8Array.from(data, (sign) => sign.charCodeAt(0))]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+
 /** A drawing as a picture for the PDF: paint(context) on white, width by height points. */
 function pictureOf(width, height, paint) {
   const canvas = document.createElement('canvas');
@@ -142,9 +200,7 @@ function pictureOf(width, height, paint) {
 
 /** Writes pages as one PDF file. */
 export async function pdfOf(pages, title) {
-  const logo = new Image();
-  logo.src = LOGO.src;
-  await logo.decode();
+  const isLetter = pages.some((page) => page.font);
   const objects = [];
   const add = (body) => objects.push(body); // gives the number of the object
   const stream = (dict, data) => `<< ${dict} /Length ${data.length} >>\nstream\n${data}\nendstream`;
@@ -153,24 +209,44 @@ export async function pdfOf(pages, title) {
   add(''); // the list of pages, written at the end
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>');
   add('<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding >>');
-  const mark = picture(pictureOf(200, 200 / LOGO.ratio, (context) => context.drawImage(logo, 0, 0, 200, 200 / LOGO.ratio)));
+  let mark;
+  const own = []; // the numbers of our own fonts
+  if (isLetter) {
+    await letterFont();
+    for (const { file, name, weight, box } of LETTER) {
+      const data = textOf(await (await fetch(file)).arrayBuffer());
+      const font = add(stream(`/Filter /FlateDecode /Length1 ${data.length}`, await packed(data)));
+      const about = add(`<< /Type /FontDescriptor /FontName /${name} /Flags 32 /FontBBox [${box}] /ItalicAngle 0 /Ascent 969 /Descent -241 /CapHeight 728 /StemV ${weight / 5} /FontFile2 ${font} 0 R >>`);
+      const widths = Array.from({ length: 224 }, (_, index) => { const sign = [...CODE_OF].find(([, code]) => code === index + 32); return sign ? num(measure(sign[0], 1000, weight === 600)) : 0; });
+      own.push(add(`<< /Type /Font /Subtype /TrueType /BaseFont /${name} /Encoding /WinAnsiEncoding /FirstChar 32 /LastChar 255 /Widths [${widths.join(' ')}] /FontDescriptor ${about} 0 R >>`));
+    }
+  } else {
+    const logo = new Image();
+    logo.src = LOGO.src;
+    await logo.decode();
+    mark = picture(pictureOf(200, 200 / LOGO.ratio, (context) => context.drawImage(logo, 0, 0, 200, 200 / LOGO.ratio)));
+  }
   const kids = [];
   for (const { width, height, items } of pages) {
-    const pictures = [mark];
+    const pictures = mark ? [mark] : [];
+    const areaOf = (shape) => `${shape.map(([x, y], index) => `${num(x)} ${num(height - y)} ${index ? 'l' : 'm'}`).join(' ')} h`;
     const image = (object, x, y, w, h) => `q ${num(w)} 0 0 ${num(h)} ${num(x)} ${num(height - y - h)} cm /P${object} Do Q`;
     const content = items.map((item) => {
       if (item.logo) return image(mark, ...item.logo);
       if (item.line) { const [x1, y1, x2, y2] = item.line; return `${rgb(item.color)} RG ${item.weight} w ${num(x1)} ${num(height - y1)} m ${num(x2)} ${num(height - y2)} l S`; }
+      if (item.shape) return `${rgb(item.color)} rg ${areaOf(item.shape)} f`;
+      if (item.path) return `q ${item.clip ? `${areaOf(item.clip)} W n ` : ''}${rgb(item.color)} rg ${item.scale} 0 0 ${-item.scale} ${num(item.x)} ${num(height - item.y)} cm ${pathOf(item.path)} f Q`;
       const { text, size, bold } = item;
-      const wide = widthOf(text, size, bold);
+      const wide = isLetter ? measure(text, size, bold) : widthOf(text, size, bold);
       const x = item.end ? item.x - wide : item.x;
-      if (isKnown(text)) return `BT ${rgb(item.color)} rg /F${bold ? 2 : 1} ${size} Tf ${num(x)} ${num(height - item.y)} Td (${bytesOf(text)}) Tj ET`;
-      const object = picture(pictureOf(wide, size * 1.3, (context) => { context.font = pen(size, bold).font; context.fillStyle = item.color; context.fillText(text, 0, size); }));
+      if (isLetter && [...text].every((sign) => CODE_OF.has(sign))) return `BT ${rgb(item.color)} rg /F${bold ? 4 : 3} ${size} Tf ${num(x)} ${num(height - item.y)} Td ${letterText(text, bold)} ET`;
+      if (!isLetter && isKnown(text)) return `BT ${rgb(item.color)} rg /F${bold ? 2 : 1} ${size} Tf ${num(x)} ${num(height - item.y)} Td (${bytesOf(text)}) Tj ET`;
+      const object = picture(pictureOf(wide, size * 1.3, (context) => { context.font = isLetter ? `${bold ? 600 : 400} ${size}px Letter, Helvetica, Arial, sans-serif` : pen(size, bold).font; context.fillStyle = item.color; context.fillText(text, 0, size); }));
       pictures.push(object);
       return image(object, x, item.y - size, wide, size * 1.3);
     }).join('\n');
-    const body = add(stream('', content));
-    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents ${body} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R >> /XObject << ${pictures.map((object) => `/P${object} ${object} 0 R`).join(' ')} >> >> >>`));
+    const body = add(stream('/Filter /FlateDecode', await packed(content)));
+    kids.push(add(`<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${width} ${height}] /Contents ${body} 0 R /Resources << /Font << /F1 3 0 R /F2 4 0 R${own.map((font, index) => ` /F${index + 3} ${font} 0 R`).join('')} >> /XObject << ${pictures.map((object) => `/P${object} ${object} 0 R`).join(' ')} >> >> >>`));
   }
   objects[1] = `<< /Type /Pages /Count ${kids.length} /Kids [${kids.map((kid) => `${kid} 0 R`).join(' ')}] >>`;
   const info = add(`<< /Title (${isKnown(title) ? bytesOf(title) : 'Report'}) >>`);
