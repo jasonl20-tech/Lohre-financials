@@ -47,4 +47,10 @@ the database and answer like QuickBooks, so everything can be tried without a co
 | `accounting.js`, `posting.js`, `documents.js` | answer the accounting pages |
 | `sample.js` | stands in for QuickBooks for the test clients |
 
-A new page of the portal or the admin area also needs its address in `public/_routes.json`.
+## Closed to visitors from Germany
+
+While the secret `SITE_PASSWORD` is set in the Pages project, `functions/_middleware.js` answers visitors from Germany with a
+plain error page instead of the public website. Opening `/unlock/` once and entering the password opens the website in that
+browser. The portal and the admin area are not affected. Without the secret the website is open to everyone. A new password
+closes it again for everyone who used the old one. The secret takes effect with the next deployment. In the local preview
+the country comes from the header `X-Test-Country`.

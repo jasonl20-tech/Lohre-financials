@@ -18,7 +18,7 @@ export default function Privacy() {
       </address>
 
       <h2>2. Overview</h2>
-      <p>We keep data processing on this website to a minimum. This website does not use tracking, advertising or analytics tools, and it does not load fonts, scripts or other content from third parties. The public pages set no cookies. The client portal sets one necessary cookie when you sign in (see section 5).</p>
+      <p>We keep data processing on this website to a minimum. This website does not use tracking, advertising or analytics tools, and it does not load fonts, scripts or other content from third parties. The public pages set no cookies, with one exception: the website can be closed to visitors from Germany. Whoever opens it there with a password gets one necessary cookie that keeps it open for 180 days. The country is derived from your IP address by Cloudflare (see section 3) and is not stored. The client portal sets one necessary cookie when you sign in (see section 5).</p>
 
       <h2>3. Hosting and delivery</h2>
       <p>This website is hosted on Cloudflare Pages, a service of Cloudflare, Inc., 101 Townsend St., San Francisco, CA 94107, USA. When you visit the website, Cloudflare processes technical data that your browser transmits automatically in order to deliver the pages and protect the service against attacks. This may include:</p>

@@ -40,6 +40,9 @@ export async function keyedHash(env, label, value) {
   return toHex(await hmac(secret, `${label}\n${value}`));
 }
 
+/** A mark that only someone who knows the secret can make, for the cookie of the website's own password. */
+export const keyedMark = async (secret, message) => toHex(await hmac(encoder.encode(`lohre-website/v1\n${secret.normalize('NFKC')}`), message));
+
 /**
  * Encrypts a text that has to be read again later (the QuickBooks tokens), with AES-256-GCM. The key
  * comes from APP_SECRET, which lies outside the database. label says what the text belongs to: it
