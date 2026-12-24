@@ -17,6 +17,7 @@ const industry = (id, d) => ({
     { type: 'reasons', h2: d.needs[0], lead: d.needs[1], items: d.needs[2] },
     { type: 'photo', photo: d.photo, h2: 'Reports that answer', faded: 'your questions.', lead: d.reports[0], ticks: d.reports[1], button: ['See monthly reports', '/services/monthly-reports/'] },
     { type: 'prose', h2: d.setup[0], cols: d.setup[1] },
+    { type: 'rules', topic: id },
     { type: 'faq', h2: d.faqTitle, items: d.faq },
     { type: 'related', h2: 'Services that fit.', links: d.related },
     { type: 'cta' },

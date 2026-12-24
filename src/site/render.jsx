@@ -1,7 +1,8 @@
 // Writes the finished website: every page for every country version, sitemap.xml and llms.txt.
 // scripts/build.mjs runs this after Vite has bundled it for Node.
 //
-// The three German pages (content/german.js) exist once, under /de/.
+// The three German pages (content/german.js) exist once, under /de/. Pages with only: 'us' (content/local.js)
+// exist in that country version alone.
 //
 // The build stops with a message if a title or description is too long, if two pages share a title,
 // if a link in the menu points nowhere, or if British spelling is left on a US page.
@@ -54,6 +55,9 @@ function Content({ page }) {
   return Template ? <Template page={page} /> : <Blocks blocks={page.blocks} />;
 }
 
+/** Whether a page is part of a country version. */
+const isIn = (page, region) => !page.only || page.only === region.key;
+
 const document = (element) => `<!DOCTYPE html>\n${renderToStaticMarkup(element)}\n`;
 
 export function renderSite({ dist, files }) {
@@ -69,7 +73,8 @@ export function renderSite({ dist, files }) {
 
   for (const region of regions) {
     const text = textFor(region);
-    for (const page of site.pages) {
+    const own = { ...site, pages: site.pages.filter((page) => isIn(page, region)) };
+    for (const page of own.pages) {
       const path = `${region.path}${page.slug}`;
       const url = `${SITE}${path}`;
       const title = titleOf(page, region, text);
@@ -77,9 +82,9 @@ export function renderSite({ dist, files }) {
       const cover = page.group === 'guide' && page.cover?.kind === 'sheet' ? `/assets/covers/${page.slug.split('/').filter(Boolean).pop()}.jpg` : null;
       if (cover && !existsSync(join(dist, cover))) problems.push(`${path}: cover image missing at public${cover}`);
       const image = cover && `${SITE}${cover}`;
-      const data = structuredData({ region, page, site, text, url, title, description, image: image || `${SITE}/assets/og.jpg` });
+      const data = structuredData({ region, page, site: own, text, url, title, description, image: image || `${SITE}/assets/og.jpg` });
       let html = document(
-        <Site value={{ region, site, page, text }}>
+        <Site value={{ region, site: own, page, text }}>
           <Html lang={region.lang} title={title} description={description} files={files} head={<Meta title={title} description={description} url={url} image={image} data={data} />}>
             <Frame><Content page={page} /></Frame>
           </Html>
@@ -138,10 +143,10 @@ export function renderSite({ dist, files }) {
     count += 1;
   }
 
-  const urls = site.pages.flatMap((page) => regions.map((region) => `  <url>
+  const urls = site.pages.flatMap((page) => regions.filter((region) => isIn(page, region)).map((region) => `  <url>
     <loc>${SITE}${region.path}${page.slug}</loc>
-    <lastmod>${UPDATED}</lastmod>
-${alternates(page.slug).map((link) => `    <xhtml:link rel="alternate" hreflang="${link.code}" href="${link.href}"/>`).join('\n')}
+    <lastmod>${page.updated || UPDATED}</lastmod>
+${alternates(page).map((link) => `    <xhtml:link rel="alternate" hreflang="${link.code}" href="${link.href}"/>`).join('\n')}
   </url>`));
   write('sitemap.xml', `<?xml version="1.0" encoding="UTF-8"?>
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">
@@ -152,13 +157,13 @@ ${german.map(({ slug }) => `  <url>\n    <loc>${SITE}${slug}</loc>\n    <lastmod
   write('llms.txt', summary(site));
 
   if (problems.length) throw new Error(`${problems.length} problems:\n${problems.map((problem) => `  ${problem}`).join('\n')}`);
-  console.log(`${count} pages (${site.pages.length} per country version), sitemap.xml and llms.txt written`);
+  console.log(`${count} pages (${site.pages.filter((page) => !page.only).length} in every country version, ${site.pages.filter((page) => page.only).length} in one country only), sitemap.xml and llms.txt written`);
 }
 
 /** Short description of the website for AI assistants (llms.txt convention). */
 function summary(site) {
   const text = textFor(regions[0]);
-  const list = (group) => site.pages.filter((page) => page.group === group).map((page) => `- [${plain(text(page.nav))}](${SITE}${page.slug}): ${plain(text(page.card || page.description))}`).join('\n');
+  const list = (group) => site.pages.filter((page) => page.group === group && !page.only).map((page) => `- [${plain(text(page.nav))}](${SITE}${page.slug}): ${plain(text(page.card || page.description))}`).join('\n');
   return `# Lohre & Co. Financial Group
 
 > Accounting firm that keeps the books of businesses in the United States, the United Arab Emirates (Dubai) and the United Kingdom in QuickBooks Online. Monthly bookkeeping, annual evaluations, setup and cleanup. More than 96 clients and three years of experience. Working languages: English and German. Contact: inquire@lohregroup.com
@@ -183,5 +188,8 @@ ${list('company')}
 
 ## Guides
 ${list('guide')}
+
+## Rules and dates of one country, with official sources
+${site.pages.filter((page) => page.only).map((page) => `- [${page.nav}](${SITE}${regions.find((region) => region.key === page.only).path}${page.slug}): ${page.card}`).join('\n')}
 `;
 }

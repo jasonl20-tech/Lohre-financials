@@ -1,5 +1,7 @@
 // Guides: plain explanations of the reports and routines behind clean books.
 //
+// The guides on the rules of one country are in local.js.
+//
 // Rules for these texts: no tax rates, thresholds, deadlines or retention periods (they differ by
 // country and change; the reader is sent to their tax adviser), no prices, and every example is
 // built from figures that are scaled to the local currency, so sums are calculated, never typed.
@@ -22,6 +24,11 @@ export default [
     lead: 'How to read your reports, what a clean month looks like and how to keep QuickBooks Online in order. Written by the people who do this every day.',
     featured: ['/guides/how-to-read-a-profit-and-loss-statement/', '/guides/what-is-bank-reconciliation/', '/guides/month-end-close-checklist/'],
     groups: [
+      {
+        h2: R('Rules and dates', { us: 'US rules and dates', uk: 'UK rules and dates', uae: 'UAE rules and dates' }), faded: R('for each country.', { us: 'for 2026 and 2027.', uk: 'for 2026 and 2027.', uae: 'for 2026 and 2027.' }),
+        lead: 'What the law asks of your books, with links to the official sources.',
+        links: ['/guides/form-1099-nec-for-contractors/', '/guides/foreign-owned-llc-form-5472/', '/guides/making-tax-digital-for-income-tax/', '/guides/late-payment-interest-on-invoices/', '/guides/e-invoicing-for-small-businesses/', '/guides/small-business-relief-corporate-tax/'],
+      },
       {
         h2: 'Understand', faded: 'your numbers.', lead: 'What the reports show, and why profit and bank balance tell different stories.',
         links: ['/guides/how-to-read-a-balance-sheet/', '/guides/cash-flow-vs-profit/', '/guides/cash-vs-accrual-accounting/', '/guides/debits-and-credits-explained/', '/guides/accounts-receivable-aging-report/', '/guides/multi-currency-bookkeeping-basics/'],

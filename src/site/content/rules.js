@@ -6,7 +6,7 @@
 const CHECKED = 'December 2026';
 const LEAD = `Taken from the official sources in ${CHECKED}. What applies to your business is decided by your {{adviser}}.`;
 
-const country = (h2, faded, ...cols) => ({ h2, faded, lead: LEAD, cols });
+export const country = (h2, faded, ...cols) => ({ h2, faded, lead: LEAD, cols });
 
 export const RULES = {
   records: {
@@ -59,7 +59,7 @@ export const RULES = {
         h3: 'Form 1099-NEC',
         p: [
           'A business reports what it paid to a contractor on Form 1099-NEC. For payments made in 2026 this starts at $2,000 in the year. Before, it started at $600 ([IRS](https://www.irs.gov/instructions/i1099mec)).',
-          'The form is due by January 31, to the contractor and to the IRS. In 2027 that is a Sunday, so the next business day counts: February 1, 2027.',
+          'The form is due by January 31, to the contractor and to the IRS. In 2027 that is a Sunday, so the next business day counts: February 1, 2027. Our guide shows [who gets a 1099-NEC](/guides/form-1099-nec-for-contractors/).',
         ],
       },
       {
@@ -72,7 +72,7 @@ export const RULES = {
         h3: 'Interest',
         p: [
           'Between businesses you can charge statutory interest on a late payment: 8% plus the Bank of England base rate. You cannot if your contract sets a different rate ([GOV.UK](https://www.gov.uk/late-commercial-payments-interest-debt-recovery/charging-interest-commercial-debt)).',
-          'Whether you charge it is your decision. The books show the invoice, its due date and the day the money arrived.',
+          'Whether you charge it is your decision. The books show the invoice, its due date and the day the money arrived. Our guide has [an example with the formula](/guides/late-payment-interest-on-invoices/).',
         ],
       },
       {
@@ -90,7 +90,7 @@ export const RULES = {
         h3: 'What is covered',
         p: [
           'Sales to businesses and to the government are covered. Sales to private persons are not, and some transactions are excluded ([Ministry of Finance](https://mof.gov.ae/wp-content/uploads/2026/10/UAE-Electronic-Invoicing-Guidelines_En.pdf)).',
-          'Before you appoint a provider, ask how its invoices reach QuickBooks Online, so that nothing has to be typed twice.',
+          'Before you appoint a provider, ask how its invoices reach QuickBooks Online, so that nothing has to be typed twice. Our guide goes through [e-invoicing step by step](/guides/e-invoicing-for-small-businesses/).',
         ],
       }),
   },
@@ -157,7 +157,7 @@ export const RULES = {
         h3: 'If it gets tight',
         p: [
           'More time to file can be requested with Form 7004, by the regular due date of the return. Interest is charged on tax paid late even if the extension is granted ([IRS](https://www.irs.gov/instructions/i1120)).',
-          'So your {{adviser}} needs good figures before the first date, not only before the second. State returns have dates of their own.',
+          'So your {{adviser}} needs good figures before the first date, not only before the second. State returns have dates of their own. An LLC with one owner abroad files [Form 5472](/guides/foreign-owned-llc-form-5472/).',
         ],
       }),
     uk: country('The dates', 'after your financial year ends.',
@@ -176,7 +176,7 @@ export const RULES = {
         h3: 'Return and payment',
         p: [
           'The return is filed and the tax paid within nine months after the end of the tax period ([Federal Tax Authority](https://tax.gov.ae/en/media.centre/news/pr.28082025.aspx)). For a year that ends on 31 December 2026, the last day is 30 September 2027.',
-          'Both have the same day. There is no later date for the payment.',
+          'Both have the same day. There is no later date for the payment. Up to AED 3 million of revenue, [Small Business Relief](/guides/small-business-relief-corporate-tax/) may apply.',
         ],
       },
       {
@@ -209,7 +209,7 @@ export const RULES = {
         h3: 'What it means for the setup',
         p: [
           'If one of these dates is yours, the books should be digital from the first day of that tax year. Opening balances are then entered as of 6 April and not in the middle of a year.',
-          'Limited companies are not part of it. They pay Corporation Tax.',
+          'Limited companies are not part of it. They pay Corporation Tax. Our guide lists [the dates and what to prepare](/guides/making-tax-digital-for-income-tax/).',
         ],
       }),
     uae: country('Cash or accrual:', 'decided before the setup.',

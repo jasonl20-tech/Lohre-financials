@@ -8,6 +8,8 @@ import { EMAILS, FOOTER, MENU } from './structure.js';
 
 const FIRM = 'Lohre & Co. Financial Group';
 const countries = regions.filter((region) => region.path);
+/** This page in another country. A page that exists in one country only leads to the overview above it. */
+const sameIn = (region, page) => `${region.path}${page.only && page.only !== region.key ? page.parent : page.slug}`;
 
 const Flag = ({ region }) => (region.flag ? <img className="flag" src={`/assets/flags/${region.flag}.svg`} width={60} height={30} alt="" loading="lazy" /> : (
   <svg className="flag-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c2.6 2.6 3.9 5.6 3.9 9s-1.300 6.400-3.900 9c-2.600-2.600-3.900-5.600-3.900-9s1.300-6.400 3.900-9z" /></svg>
@@ -57,7 +59,7 @@ export function Meta({ title, description, url, image, data }) {
     <>
       <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1" />
       <link rel="canonical" href={url} />
-      {(region.lang === 'de' ? [] : alternates(page.slug)).map(({ code, href }) => <link rel="alternate" hrefLang={code} href={href} key={code} />)}
+      {(region.lang === 'de' ? [] : alternates(page)).map(({ code, href }) => <link rel="alternate" hrefLang={code} href={href} key={code} />)}
       {Object.entries(og).map(([name, value]) => <meta property={`og:${name}`} content={value} key={name} />)}
       {Object.entries(twitter).map(([name, value]) => <meta name={`twitter:${name}`} content={value} key={name} />)}
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: data }} />
@@ -115,7 +117,7 @@ function Header() {
                 <Chevron className="country-chevron" />
               </summary>
               <ul className="country-list">
-                {countries.map((item) => <li key={item.key}><a className="country-option" href={`${item.path}${page.slug}`} hrefLang={item.lang} aria-current={item === region ? 'true' : undefined}><Flag region={item} />{item.label}</a></li>)}
+                {countries.map((item) => <li key={item.key}><a className="country-option" href={sameIn(item, page)} hrefLang={item.lang} aria-current={item === region ? 'true' : undefined}><Flag region={item} />{item.label}</a></li>)}
               </ul>
             </details>
             <Button kind="accent" className="btn-sm" to="/contact/">Contact</Button>
@@ -159,7 +161,7 @@ function Footer() {
           ))}
           <FooterColumn title="Countries">
             <ul className="footer-countries">
-              {countries.map((item) => <li key={item.key}><a href={`${item.path}${page.slug}`} hrefLang={item.lang} aria-current={item === region ? 'true' : undefined}><Flag region={item} />{item.label}</a></li>)}
+              {countries.map((item) => <li key={item.key}><a href={sameIn(item, page)} hrefLang={item.lang} aria-current={item === region ? 'true' : undefined}><Flag region={item} />{item.label}</a></li>)}
               {german.map(({ slug, nav }) => <li key={slug}><a href={slug} hrefLang="de" lang="de">{nav}</a></li>)}
             </ul>
           </FooterColumn>

@@ -8,7 +8,8 @@ import { pick, plain } from './texts.js';
 const FIRM = 'Lohre & Co. Financial Group';
 const COUNTRY_NAMES = { US: 'United States', AE: 'United Arab Emirates', GB: 'United Kingdom' };
 
-export const alternates = (slug) => regions.flatMap((r) => r.hreflang.map((code) => ({ code, href: `${SITE}${r.path}${slug}` })));
+/** The same page in the other countries. A page of one country only (only: 'uk') has none. */
+export const alternates = (page) => (page.only ? [] : regions.flatMap((r) => r.hreflang.map((code) => ({ code, href: `${SITE}${r.path}${page.slug}` }))));
 
 /** "Topic in the UK | Lohre & Co." with the longest wording of the country that fits into 60 characters. */
 export function titleOf(page, region, text) {
@@ -66,7 +67,7 @@ export function structuredData({ region, page, site, text, url, title, descripti
     { '@type': 'WebSite', '@id': `${SITE}/#website`, url: `${SITE}/`, name: FIRM, publisher: { '@id': org }, inLanguage: 'en' },
     {
       '@type': PAGE_TYPES[page.slug] || 'WebPage', '@id': `${url}#webpage`, url, name: title, description,
-      isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': org }, inLanguage: region.lang, dateModified: UPDATED,
+      isPartOf: { '@id': `${SITE}/#website` }, about: { '@id': org }, inLanguage: region.lang, dateModified: page.updated || UPDATED,
       primaryImageOfPage: { '@type': 'ImageObject', url: `${SITE}/assets/og.jpg` },
       ...(steps.length ? { breadcrumb: { '@id': `${url}#breadcrumb` } } : {}),
     },
@@ -86,7 +87,7 @@ export function structuredData({ region, page, site, text, url, title, descripti
   if (page.group === 'guide') {
     graph.push({
       '@type': 'Article', '@id': `${url}#article`, headline: say(page.h1 || page.nav), description,
-      datePublished: page.published || UPDATED, dateModified: UPDATED, inLanguage: region.lang,
+      datePublished: page.published || UPDATED, dateModified: page.updated || UPDATED, inLanguage: region.lang,
       author: { '@id': org }, publisher: { '@id': org }, mainEntityOfPage: { '@id': `${url}#webpage` }, image,
     });
   }

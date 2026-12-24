@@ -19,7 +19,7 @@ function Part({ item }) {
   throw new Error('Unknown part in a guide');
 }
 
-const updated = new Date(`${UPDATED}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const monthOf = (date) => new Date(`${date}T00:00:00Z`).toLocaleDateString('en-GB', { month: 'long', year: 'numeric', timeZone: 'UTC' });
 
 /** A guide: title, cover, contents list on the left, text on the right. */
 export function Article({ page }) {
@@ -34,7 +34,7 @@ export function Article({ page }) {
             <div className="head">
               <h1><Title faded={page.faded}>{page.h1}</Title></h1>
               <p className="lead"><Text>{page.lead}</Text></p>
-              <p className="article-meta">Updated {updated} · {page.minutes} minute read</p>
+              <p className="article-meta">Updated {monthOf(page.updated || UPDATED)} · {page.minutes} minute read</p>
             </div>
             {page.cover && (page.cover.kind === 'photo' ? <PhotoFrame className=" article-photo" name={page.cover.name} eager sizes="100vw" /> : <Sheet sheet={page.cover} />)}
           </div>
@@ -150,17 +150,21 @@ export const FaqPage = ({ page }) => (
   </>
 );
 
-/** An overview with a heading and link cards in groups (guides). */
-export const Hub = ({ page }) => (
+/** An overview with a heading and link cards in groups (guides). A country lists its own pages, the default version those of all countries. */
+export function Hub({ page }) {
+  const { region, site } = useSite();
+  const shown = (links) => links.filter((slug) => !region.path || [undefined, region.key].includes(site.get(slug).only));
+  return (
   <>
     <Section tone="page-top"><div className="container"><HeadSplit level="h1" title={page.h1} faded={page.faded} lead={page.lead} /><CardList links={page.featured} level="h2" /></div></Section>
     {page.groups.map((group, index) => (
-      <Section tone={index % 2 ? '' : 'section-paper'} key={group.h2}><div className="container"><HeadSplit title={group.h2} faded={group.faded} lead={group.lead} /><CardList links={group.links} /></div></Section>
+      <Section tone={index % 2 ? '' : 'section-paper'} key={index}><div className="container"><HeadSplit title={group.h2} faded={group.faded} lead={group.lead} /><CardList links={shown(group.links)} /></div></Section>
     ))}
     <Blocks blocks={page.blocks} />
     <Cta tone={page.groups.length % 2 ? '' : 'section-paper'} />
   </>
-);
+  );
+}
 
 /** Every page of the website on one page, for people and for search engines. */
 export function Sitemap({ page }) {

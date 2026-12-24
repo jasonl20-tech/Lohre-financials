@@ -2,8 +2,13 @@
 // pages in src/site/pages use them directly. The look of every block is in styles.css.
 // tone: 'section-paper' for a paper background, '' for white.
 import { A, Button, HeadSplit, Paragraphs, Photo, PhotoFrame, PortalShot, Section, Sheet, Text, Ticks, Title, useSite } from './parts.jsx';
-import { RULES } from './content/rules.js';
+import { RULES as SERVICE_RULES } from './content/rules.js';
+import { INDUSTRY_RULES } from './content/industry-rules.js';
+import { regions } from './regions.js';
 import { EMAILS } from './structure.js';
+
+// The rules of a country, by topic: the service pages use the first set, the industry pages the second.
+const RULES = { ...SERVICE_RULES, ...INDUSTRY_RULES };
 
 const CONSULT = ['Schedule a consultation', '/contact/'];
 
@@ -130,15 +135,17 @@ export function Related({ tone, h2 = 'More of what we do.', faded, links }) {
 
 /** Link cards with an image. */
 export function CardList({ links, level: H = 'h3' }) {
-  const { site } = useSite();
+  const { region, site } = useSite();
   return (
     <ul className="cards" role="list">
       {links.map((slug) => {
         const page = site.get(slug);
         const withPhoto = page.cover?.kind === 'photo';
+        // A page that exists in one country only is linked there, also from the default version
+        const home = page.only && page.only !== region.key && regions.find((item) => item.key === page.only);
         return (
           <li className="card" key={slug}>
-            <A className="card-link" to={slug}>
+            <A className="card-link" to={home ? `${home.path}${slug}` : slug} everywhere={Boolean(home)}>
               <div className={`card-img${withPhoto ? ' card-img--photo' : ''}`}>
                 {withPhoto ? <Photo name={page.cover.name} sizes="(max-width: 760px) 100vw, 33vw" />
                   : <img src={`/assets/covers/${slug.split('/').filter(Boolean).pop()}.webp`} width={1200} height={800} alt="" loading="lazy" />}
